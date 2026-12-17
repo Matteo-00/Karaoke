@@ -44,12 +44,14 @@ export interface StudioSettings {
   voiceAuto: boolean
   /** Precisione del riconoscimento vocale */
   voiceModel: VoiceModel
+  /** Chiave del servizio online (Groq). Non viene mai mandata all'interfaccia */
+  voiceOnlineKey: string
 }
 
 export type VoiceModel = 'precisa' | 'veloce'
 
 export interface SettingsApi {
-  get(): Promise<StudioSettings & { version: string; dataRootResolved: string }>
+  get(): Promise<StudioSettings & { version: string; dataRootResolved: string; voiceOnlineConfigured: boolean }>
   /** Salva alcune impostazioni e restituisce quelle aggiornate */
   set(patch: Partial<StudioSettings>): Promise<StudioSettings>
   /** Apre la cartella dei dati in Esplora risorse */
@@ -194,6 +196,8 @@ export const IPC = {
   voiceTranscribe: 'voice:transcribe',
   voiceStatus: 'voice:status',
   voiceRemember: 'voice:remember',
+  voicePasteKey: 'voice:paste-key',
+  voiceClearKey: 'voice:clear-key',
   voiceStatusEvent: 'voice:status-event',
   ytSearch: 'yt:search'
 } as const
@@ -322,5 +326,9 @@ export interface VoiceApi {
   status(): Promise<VoiceStatus>
   /** Ricorda una ricerca confermata (migliora il riconoscimento dei nomi) */
   remember(text: string): Promise<void>
+  /** Legge la chiave del servizio online dagli appunti, la prova e la salva */
+  pasteOnlineKey(): Promise<{ ok: boolean; message: string }>
+  /** Toglie la chiave: si torna al riconoscimento nel PC */
+  clearOnlineKey(): Promise<void>
   onStatus(cb: (s: VoiceStatus) => void): () => void
 }

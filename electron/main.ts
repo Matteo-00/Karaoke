@@ -3,7 +3,7 @@
  * Finestra a schermo intero senza bordi, istanza singola, avvio automatico,
  * riavvio in caso di crash e IPC tipizzato.
  */
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, session, shell } from 'electron'
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { settings, SETTINGS_DEFAULTS } from './settings'
 import { setupYouTube } from './youtube'
 import { Library, defaultRoot } from './library'
 import { copyToUsb, listUsbDrives, startPhoneShare, stopPhoneShare } from './share'
-import { onVoiceStatus, rememberPhrase, reloadVoice, setVoiceModelSource, transcribe, voiceStatus, warmUpVoice } from './voice'
+import { checkOnlineKey, onVoiceStatus, rememberPhrase, reloadVoice, setOnlineKeySource, setVoiceModelSource, transcribe, voiceStatus, warmUpVoice } from './voice'
 
 // __dirname è fornito da electron-vite anche nel bundle ESM
 
@@ -217,6 +217,9 @@ function registerIpc(): void {
   // Impostazioni nascoste
   ipcMain.handle(IPC.setGet, () => ({
     ...settings.store,
+    // La chiave resta nel processo principale
+    voiceOnlineKey: '',
+    voiceOnlineConfigured: !!settings.get('voiceOnlineKey'),
     version: app.getVersion(),
     dataRootResolved: settings.get('dataRoot') || defaultRoot()
   }))
@@ -228,7 +231,7 @@ function registerIpc(): void {
     if ('voiceModel' in clean) reloadVoice(log)
     if ('appName' in clean) mainWindow?.setTitle(settings.get('appName'))
     log('impostazioni cambiate:', Object.keys(clean).join(', ') || '-')
-    return settings.store
+    return { ...settings.store, voiceOnlineKey: '' }
   })
   ipcMain.handle(IPC.setOpenFolder, async () => {
     await shell.openPath(settings.get('dataRoot') || defaultRoot())
@@ -318,6 +321,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.voiceRemember, (_e, text: string) => {
     if (typeof text === 'string') rememberPhrase(text)
   })
+  ipcMain.handle(IPC.voicePasteKey, async () => {
+    const key = (await clipboard.readText()).trim()
+    if (!/^gsk_[A-Za-z0-9]{20,}$/.test(key)) {
+      return { ok: false, message: 'Negli appunti non c\'è una chiave Groq (inizia con «gsk_»)' }
+    }
+    const res = await checkOnlineKey(key)
+    if (!res.ok) return res
+    settings.set('voiceOnlineKey', key)
+    log('voce online attivata')
+    return { ok: true, message: 'Voce online attiva ✔' }
+  })
+  ipcMain.handle(IPC.voiceClearKey, () => {
+    settings.set('voiceOnlineKey', '')
+    log('voce online disattivata')
+  })
   onVoiceStatus((s) => mainWindow?.webContents.send(IPC.voiceStatusEvent, s))
 
   ipcMain.handle(IPC.libPurge, async (_e, id: string) => (await lib()).purge(id))
@@ -337,6 +355,7 @@ function onReady(): void {
   registerIpc()
   // Il modello della voce si prepara in sottofondo, dopo l'avvio
   setVoiceModelSource(() => settings.get('voiceModel'))
+  setOnlineKeySource(() => settings.get('voiceOnlineKey'))
   setTimeout(() => warmUpVoice(log), 8_000)
   lib()
     .then(() => scheduleCleanup())

@@ -146,7 +146,8 @@ Funziona come il telecomando di una Smart TV: **si tiene premuto il tasto 🎤 d
 - Nella tastiera a schermo (nome della canzone, rinomina, ricerca, nuove cartelle) tenere premuto 🎤 detta il testo.
 - Niente più richieste a vuoto: l'app ascolta solo mentre il tasto è premuto. Il microfono del telecomando a riposo è muto, quindi TV e rumori della stanza non fanno partire niente.
 - L'app riconosce il tasto in due modi, così va bene con qualsiasi telecomando: dal tasto stesso (se il telecomando lo invia) oppure dal microfono del telecomando che "si accende" e "si spegne". La prima volta riconosce da sola qual è il microfono del telecomando e se lo ricorda.
-- Riconoscimento **in locale con Whisper**, in italiano:
+- Riconoscimento in italiano con Whisper:
+  - **Voce online (consigliata, gratis)**: con una chiave gratuita di Groq (console.groq.com → API Keys, nessuna carta) la voce va a `whisper-large-v3`, il modello più preciso, e torna in meno di un secondo. Impostazioni → Voce → **Incolla chiave** (copia prima la chiave). Senza internet si usa da sola la voce nel PC;
   - **Precisa** (predefinita): `whisper-small`, ~500 MB, capisce bene cantanti e titoli;
   - **Veloce**: `whisper-base`, ~140 MB.
   Il modello si scarica **una volta sola** da internet pochi secondi dopo il primo avvio, poi funziona anche offline. A Whisper diamo come suggerimento un elenco di cantanti italiani e le ultime ricerche fatte: così scrive giusti i nomi («Vasco Rossi», non «vasa nossi»). Lo stato è in Impostazioni → Voce.

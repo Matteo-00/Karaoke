@@ -19,7 +19,8 @@ export const SETTINGS_DEFAULTS: Settings = {
   trashDays: 14,
   voiceKey: '',
   voiceAuto: true,
-  voiceModel: 'precisa'
+  voiceModel: 'precisa',
+  voiceOnlineKey: ''
 }
 
 export const settings = new Store<Settings>({ name: 'impostazioni', defaults: SETTINGS_DEFAULTS })

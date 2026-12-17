@@ -41,7 +41,7 @@ const THEME_LABELS: Record<ThemeId, string> = {
   vinile: 'Vinile'
 }
 
-type FullSettings = StudioSettings & { version: string; dataRootResolved: string }
+type FullSettings = StudioSettings & { version: string; dataRootResolved: string; voiceOnlineConfigured: boolean }
 
 /**
  * Impostazioni nascoste (per chi gestisce l'impianto).
@@ -189,7 +189,39 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
                 )}
               </div>
             </Row>
-            <Row label="Precisione" hint="«Precisa» capisce molto meglio cantanti e titoli (si scarica una volta, ~500 MB)">
+            <Row
+              label="Voce online"
+              hint="Gratis con una chiave di Groq (console.groq.com → API Keys): la più precisa. Copia la chiave e premi «Incolla chiave»"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                {s.voiceOnlineConfigured ? <Status ok>Attiva</Status> : <Status ok={null}>Non attiva: si usa la voce nel PC</Status>}
+                <Button
+                  size="md"
+                  variant="neutral"
+                  onClick={async () => {
+                    const r = await studio.voice.pasteOnlineKey()
+                    toast({ tone: r.ok ? 'success' : 'error', message: r.message })
+                    if (r.ok) setS((cur) => (cur ? { ...cur, voiceOnlineConfigured: true } : cur))
+                  }}
+                >
+                  Incolla chiave
+                </Button>
+                {s.voiceOnlineConfigured && (
+                  <Button
+                    size="md"
+                    variant="ghost"
+                    onClick={async () => {
+                      await studio.voice.clearOnlineKey()
+                      setS((cur) => (cur ? { ...cur, voiceOnlineConfigured: false } : cur))
+                      toast({ tone: 'success', message: 'Voce online tolta' })
+                    }}
+                  >
+                    Togli
+                  </Button>
+                )}
+              </div>
+            </Row>
+            <Row label="Precisione nel PC" hint="Senza voce online. «Precisa» capisce molto meglio cantanti e titoli (si scarica una volta, ~500 MB)">
               <Chips
                 options={[
                   { value: 'precisa', label: 'Precisa (consigliata)' },

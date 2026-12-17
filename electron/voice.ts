@@ -10,6 +10,10 @@
  * Per riconoscere bene cantanti e titoli diamo a Whisper un "suggerimento"
  * (prompt) con nomi di cantanti italiani e le ultime ricerche fatte: è il modo
  * standard per insegnargli come si scrivono i nomi propri.
+ *
+ * VOCE ONLINE (facoltativa, gratis): con una chiave di Groq la voce va al
+ * modello più grande di Whisper (large-v3), molto più preciso e velocissimo.
+ * Se internet manca o il servizio non risponde, si usa quello nel PC.
  */
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -90,6 +94,7 @@ let loadingFor: VoiceModel | null = null
 let status: VoiceStatus = { state: 'idle' }
 let notify: (s: VoiceStatus) => void = () => {}
 let wanted: () => VoiceModel = () => 'precisa'
+let onlineKey: () => string = () => ''
 
 export function onVoiceStatus(cb: (s: VoiceStatus) => void): void {
   notify = cb
@@ -99,6 +104,11 @@ export const voiceStatus = () => status
 /** Quale modello usare (letto dalle impostazioni a ogni caricamento) */
 export function setVoiceModelSource(fn: () => VoiceModel): void {
   wanted = fn
+}
+
+/** Chiave del servizio online (vuota = solo nel PC) */
+export function setOnlineKeySource(fn: () => string): void {
+  onlineKey = fn
 }
 
 function setStatus(s: VoiceStatus) {
@@ -138,7 +148,88 @@ function promptText(): string {
   // Prima le ricerche recenti (più probabili), poi i cantanti; Whisper usa al
   // massimo ~220 token di suggerimento, teniamoci larghi.
   const recent = readHistory().slice(0, 10)
-  return `Canzoni per il karaoke: ${[...recent, ...ARTISTS].join(', ')}.`
+  return `Ricerca karaoke su YouTube, per esempio «Volare karaoke», «Albachiara Vasco Rossi karaoke». ${[...recent, ...ARTISTS].join(', ')}.`
+}
+
+// ---------------------------------------------------------------- voce online (Groq)
+const GROQ_URL = 'https://api.groq.com/openai/v1'
+
+/** Controlla che la chiave funzioni */
+export async function checkOnlineKey(key: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await fetch(`${GROQ_URL}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8000)
+    })
+    if (res.ok) return { ok: true, message: 'ok' }
+    if (res.status === 401) return { ok: false, message: 'La chiave non è valida: copiala di nuovo da Groq' }
+    return { ok: false, message: `Groq non risponde bene (errore ${res.status}): riprova più tardi` }
+  } catch {
+    return { ok: false, message: 'Non riesco a raggiungere Groq: controlla internet' }
+  }
+}
+
+/** Audio 16 kHz → file WAV (16 bit, mono) */
+function toWav(samples: Float32Array, rate = 16_000): Buffer {
+  const data = Buffer.alloc(samples.length * 2)
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]))
+    data.writeInt16LE(Math.round(v * 32767), i * 2)
+  }
+  const h = Buffer.alloc(44)
+  h.write('RIFF', 0)
+  h.writeUInt32LE(36 + data.length, 4)
+  h.write('WAVE', 8)
+  h.write('fmt ', 12)
+  h.writeUInt32LE(16, 16)
+  h.writeUInt16LE(1, 20) // PCM
+  h.writeUInt16LE(1, 22) // mono
+  h.writeUInt32LE(rate, 24)
+  h.writeUInt32LE(rate * 2, 28)
+  h.writeUInt16LE(2, 32)
+  h.writeUInt16LE(16, 34)
+  h.write('data', 36)
+  h.writeUInt32LE(data.length, 40)
+  return Buffer.concat([h, data])
+}
+
+/** Trascrive con Whisper large-v3 su Groq; null se non disponibile */
+async function transcribeOnline(samples: Float32Array, key: string, log: (...a: unknown[]) => void): Promise<string | null> {
+  try {
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(toWav(samples))], { type: 'audio/wav' }), 'voce.wav')
+    form.append('model', 'whisper-large-v3')
+    form.append('language', 'it')
+    form.append('temperature', '0')
+    form.append('response_format', 'json')
+    // Groq accetta un suggerimento di al massimo ~224 token: lo accorciamo
+    const prompt = promptText()
+    form.append('prompt', prompt.length > 450 ? prompt.slice(0, prompt.lastIndexOf(',', 450)) + '.' : prompt)
+    const res = await fetch(`${GROQ_URL}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      signal: AbortSignal.timeout(8000)
+    })
+    if (!res.ok) {
+      log(`voce online non disponibile (errore ${res.status}): uso quella nel PC`)
+      return null
+    }
+    const json = (await res.json()) as { text?: string }
+    return json.text ?? ''
+  } catch (err) {
+    log('voce online non raggiungibile, uso quella nel PC:', err as Error)
+    return null
+  }
+}
+
+/** Ripulisce il testo: virgolette, punteggiatura finale, parole che Whisper storpia */
+function tidy(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^["'«“]+|["'»”.!?,;:]+$/g, '')
+    .replace(/\b[ck]ar[ai]?o[ck]+h?[ei]\b/gi, 'karaoke')
+    .trim()
 }
 
 // ---------------------------------------------------------------- modello
@@ -185,7 +276,9 @@ function load(log: (...a: unknown[]) => void): Promise<Loaded> {
 
 /** Prepara il modello in sottofondo (così la prima ricerca è veloce) */
 export function warmUpVoice(log: (...a: unknown[]) => void): void {
-  if (process.env.STUDIO_FAKE_STT) {
+  // Con la voce online il modello nel PC serve solo se internet manca:
+  // lo carichiamo solo in quel caso
+  if (process.env.STUDIO_FAKE_STT || onlineKey()) {
     setStatus({ state: 'ready' })
     return
   }
@@ -225,7 +318,7 @@ const HALLUCINATIONS = [
   /grazie (a tutti )?per (la visione|l'ascolto|aver guardato)/i,
   /iscriviti al canale/i,
   /amara\.org/i,
-  /^canzoni per il karaoke/i,
+  /^ricerca karaoke su youtube/i,
   /^\W*$/
 ]
 
@@ -233,17 +326,24 @@ const HALLUCINATIONS = [
 export async function transcribe(samples: Float32Array, log: (...a: unknown[]) => void): Promise<string> {
   // Per le prove senza modello: STUDIO_FAKE_STT="testo"
   if (process.env.STUDIO_FAKE_STT) return process.env.STUDIO_FAKE_STT
-  const m = await load(log)
   const started = Date.now()
-  const raw = await runWhisper(m, samples, true)
-  let text = raw
-    .trim()
-    .replace(/^["'«“]+|["'»”.!?,;:]+$/g, '')
-    .trim()
+
+  const key = onlineKey()
+  if (key) {
+    const online = await transcribeOnline(samples, key, log)
+    if (online !== null) {
+      const text = tidy(online)
+      log(`voce trascritta online in ${Date.now() - started} ms: «${text}»`)
+      return HALLUCINATIONS.some((h) => h.test(text)) ? '' : text
+    }
+  }
+
+  const m = await load(log)
+  let text = tidy(await runWhisper(m, samples, true))
   // Se Whisper ripete il suggerimento invece di trascrivere, riproviamo senza
   if (text.length > 60 && text.split(',').length > 4) {
     log('la voce ha ripetuto il suggerimento: riprovo senza')
-    text = (await runWhisper(m, samples, false)).trim().replace(/^["'«“]+|["'»”.!?,;:]+$/g, '').trim()
+    text = tidy(await runWhisper(m, samples, false))
   }
   log(`voce trascritta in ${Date.now() - started} ms (${m.name}): «${text}»`)
   return HALLUCINATIONS.some((h) => h.test(text)) ? '' : text
