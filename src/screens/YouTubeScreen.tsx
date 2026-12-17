@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Circle, Headphones, Loader2, Mic, MonitorPlay, Play, Save, Square, Trash2 } from 'lucide-react'
+import { Circle, Headphones, Loader2, Maximize, Mic, MonitorPlay, Play, Save, Square, Trash2 } from 'lucide-react'
 import type { ViewBounds, YtEvent } from '../../electron/ipc-types'
 import { ScreenHeader } from '../components/ScreenHeader'
 import { RecordingBar, type RecStatus } from '../components/RecordingBar'
@@ -14,11 +14,9 @@ import { studio } from '../lib/api'
 import { cleanSongTitle, defaultRecordingName } from '../lib/text'
 import { useMixerInput } from '../hooks/useMixerInput'
 import { useRecorder } from '../hooks/useRecorder'
-import { VoiceOverlay } from '../components/VoiceOverlay'
-import { VoiceEngine, pickVoiceDevice } from '../lib/voice'
-
-/** Tasti standard che avviano la ricerca vocale (oltre a quello scelto nelle impostazioni) */
-const VOICE_KEYS = ['BrowserSearch', 'LaunchAssistant', 'MicrophoneToggle', 'F24']
+import { VoiceOverlay, type VoiceStart } from '../components/VoiceOverlay'
+import { VoiceEngine, pickVoiceDevices } from '../lib/voice'
+import { emitVoiceKey, onVoiceKey, voiceKeyIsDown } from '../lib/voiceKeys'
 
 interface VideoState {
   videoId: string | null
@@ -70,10 +68,9 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
   const [status, setStatus] = useState<RecStatus>('ready')
   const [save, setSave] = useState<{ tempId: string; durationSec: number; name: string } | null>(null)
   const [confirm, setConfirm] = useState<ConfirmReason | null>(null)
-  /** Ricerca vocale aperta (preroll = partita da sola perché si stava parlando) */
-  const [voice, setVoice] = useState<{ preroll: boolean } | null>(null)
+  /** Ricerca vocale aperta (start = col tasto premuto, dal microfono del telecomando o dal pulsante) */
+  const [voice, setVoice] = useState<{ start: VoiceStart } | null>(null)
   const voiceEngine = useRef<VoiceEngine | null>(null)
-  const voiceKeys = useRef<string[]>(VOICE_KEYS)
 
   // Valori sempre aggiornati per i gestori di eventi
   const statusRef = useRef(status)
@@ -82,6 +79,8 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
   videoRef.current = video
   const busyRef = useRef(false) // dialog di salvataggio o conferma aperti
   busyRef.current = !!save || !!confirm || !!voice
+  const voiceRef = useRef(voice)
+  voiceRef.current = voice
   /** Canzone in registrazione */
   const recSong = useRef<{ videoId: string | null; title: string }>({ videoId: null, title: '' })
   /** Cosa fare quando il salvataggio è finito */
@@ -232,61 +231,51 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
   const canVoice = () =>
     !busyRef.current && overlaysRef.current === 0 && (statusRef.current === 'ready' || statusRef.current === 'listening')
 
-  const openVoice = useCallback((preroll = false) => {
+  const openVoice = useCallback((start: VoiceStart = 'button') => {
     if (!canVoice()) return
     // Se una canzone sta suonando la mettiamo in pausa, così si sente la voce
     if (videoRef.current.playing && statusRef.current !== 'recording') yt.command('pause')
-    setVoice({ preroll })
+    setVoice({ start })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yt])
 
-  // Tasto del microfono quando il focus è sull'interfaccia
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (voiceKeys.current.includes(e.key) || voiceKeys.current.includes(e.code)) {
-        e.preventDefault()
-        openVoice()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [openVoice])
+  // Tasto del microfono del telecomando (dall'app o da YouTube): tenendolo
+  // premuto si apre subito l'ascolto; lasciandolo parte la ricerca
+  useEffect(
+    () =>
+      onVoiceKey((dir) => {
+        if (dir === 'down' && !voiceRef.current) openVoice('key')
+      }),
+    [openVoice]
+  )
 
-  // Ascolto automatico del microfono del telecomando: si tiene premuto il
-  // tasto del microfono, si parla e la ricerca parte da sola
+  // Microfoni per la voce sempre aperti in questa schermata: così si sente
+  // anche il primo istante, e ci si accorge quando il microfono del
+  // telecomando "si accende" (tasto premuto) anche se il telecomando non
+  // manda nessun tasto. Il microfono del telecomando a riposo è muto: i
+  // rumori della stanza o la TV non fanno partire niente.
   useEffect(() => {
     let alive = true
-    let loudSince = 0
     let timer: number | undefined
     ;(async () => {
       const s = await studio.settings.get()
-      if (s.voiceKey) voiceKeys.current = [...VOICE_KEYS, s.voiceKey]
-      if (!s.voiceAuto) return
-      const dev = await pickVoiceDevice(s.voiceMicLabel, s.mixerLabelHint)
-      // Solo con un microfono separato dal mixer (altrimenti partirebbe cantando)
-      if (!alive || !dev?.separate) return
+      const devs = await pickVoiceDevices(s.voiceMicLabel, s.mixerLabelHint)
+      // Solo microfoni separati dal mixer (altrimenti partirebbe cantando)
+      const separate = devs.filter((d) => d.separate)
+      if (!alive || !separate.length) return
       const eng = new VoiceEngine()
       try {
-        await eng.open(dev.deviceId)
+        await eng.open(separate)
       } catch {
         return
       }
       if (!alive) return eng.close()
       voiceEngine.current = eng
+      if (!s.voiceAuto) return
       timer = window.setInterval(() => {
-        // Mai mentre suona una canzone o si registra
-        if (!canVoice() || videoRef.current.playing) {
-          loudSince = 0
-          return
-        }
-        if (eng.level > -38) {
-          loudSince ||= performance.now()
-          if (performance.now() - loudSince > 300) {
-            loudSince = 0
-            openVoice(true)
-          }
-        } else loudSince = 0
-      }, 100)
+        if (voiceRef.current || voiceKeyIsDown() || !canVoice()) return
+        if (eng.gatedActiveFor(120)) openVoice('audio')
+      }, 50)
     })()
     return () => {
       alive = false
@@ -373,7 +362,8 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
           if (e.key === 'back') h.goBack()
           else if (e.key === 'home') h.leave()
           else if (e.key === 'stop' && isRecording()) h.finishRecording()
-          else if (e.key === 'voice') h.openVoice()
+          else if (e.key === 'voice') emitVoiceKey('down')
+          else if (e.key === 'voiceUp') emitVoiceKey('up')
           break
       }
     })
@@ -445,17 +435,30 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
         icon={<MonitorPlay className="t-power" />}
         onHome={leave}
         extra={
-          <button
-            type="button"
-            data-nav=""
-            data-nav-compact=""
-            disabled={status === 'recording' || status === 'paused' || status === 'countdown' || status === 'saving'}
-            onClick={() => openVoice()}
-            className="t-btn-danger flex h-[4rem] shrink-0 items-center gap-2 rounded-[1.2rem] border-2 px-5 text-[1.5rem] font-extrabold"
-          >
-            <Mic className="size-[1.9rem]" strokeWidth={2.6} />
-            Cerca con la voce
-          </button>
+          <>
+            <button
+              type="button"
+              data-nav=""
+              data-nav-compact=""
+              disabled={!video.videoId}
+              onClick={() => yt.command('fullscreen')}
+              className="t-btn-neutral flex h-[4rem] shrink-0 items-center gap-2 rounded-[1.2rem] border-2 px-5 text-[1.5rem] font-extrabold disabled:opacity-40"
+            >
+              <Maximize className="size-[1.9rem]" strokeWidth={2.6} />
+              Video grande
+            </button>
+            <button
+              type="button"
+              data-nav=""
+              data-nav-compact=""
+              disabled={status === 'recording' || status === 'paused' || status === 'countdown' || status === 'saving'}
+              onClick={() => openVoice()}
+              className="t-btn-danger flex h-[4rem] shrink-0 items-center gap-2 rounded-[1.2rem] border-2 px-5 text-[1.5rem] font-extrabold"
+            >
+              <Mic className="size-[1.9rem]" strokeWidth={2.6} />
+              Cerca con la voce
+            </button>
+          </>
         }
       />
 
@@ -584,7 +587,7 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
           hint="Dì il titolo della canzone, per esempio «Volare karaoke»"
           confirmLabel="Cerca"
           engine={voiceEngine.current ?? undefined}
-          preroll={voice.preroll}
+          start={voice.start}
           onClose={() => setVoice(null)}
           onResult={(text) => {
             setVoice(null)

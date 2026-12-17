@@ -18,7 +18,8 @@ export const SETTINGS_DEFAULTS: Settings = {
   mp3Bitrate: 192,
   trashDays: 14,
   voiceKey: '',
-  voiceAuto: true
+  voiceAuto: true,
+  voiceModel: 'precisa'
 }
 
 export const settings = new Store<Settings>({ name: 'impostazioni', defaults: SETTINGS_DEFAULTS })

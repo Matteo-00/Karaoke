@@ -15,6 +15,7 @@ import { useAudioDevices } from './hooks/useAudioDevices'
 import { studio } from './lib/api'
 import { DAY_NIGHT, LIGHT_THEMES, THEMES, type StudioSettings, type TempRecording, type ThemeId } from '../electron/ipc-types'
 import { cleanSongTitle, defaultRecordingName, duration } from './lib/text'
+import { installVoiceKeyListener, setCustomVoiceKey } from './lib/voiceKeys'
 
 /** Tema iniziale; in anteprima si può forzare con ?tema=nome */
 function forcedTheme(): ThemeId | null {
@@ -39,6 +40,9 @@ export default function App() {
   const { mixerConnected, outputIsMixer } = useAudioDevices()
 
   useEffect(() => {
+    // Tasto del microfono del telecomando, ovunque nell'app
+    installVoiceKeyListener()
+    studio.settings.get().then((st) => setCustomVoiceKey(st.voiceKey))
     studio.getInfo().then((info) => {
       setAppName(info.appName)
       setCountdownSeconds(info.countdownSeconds)

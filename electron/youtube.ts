@@ -16,6 +16,8 @@ interface Options {
   zoom: () => number
   /** Tasti che avviano la ricerca vocale */
   voiceKeys: () => string[]
+  /** true = la finestra dell'app deve restare a schermo intero */
+  keepFullscreen: () => boolean
   log: (...args: unknown[]) => void
 }
 
@@ -54,6 +56,10 @@ function chromeUserAgent(): string {
 export function setupYouTube(opts: Options): { applyZoom: () => void } {
   let view: WebContentsView | null = null
   let loaded = false
+  /** Il video di YouTube è a tutto riquadro (dentro la cornice dell'app) */
+  let videoFullscreen = false
+  /** Il tasto del microfono è giù (per non ripetere l'evento con l'autorepeat) */
+  let voiceDown = false
 
   const sendToUi = (ev: YtEvent) => {
     const win = opts.window()
@@ -64,8 +70,9 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
     if (view) return view
     const ses = session.fromPartition('persist:youtube')
     ses.setUserAgent(chromeUserAgent())
-    // YouTube non deve chiedere microfono, notifiche o schermo intero
-    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+    // YouTube non deve chiedere microfono o notifiche; lo schermo intero del
+    // video sì: il video riempie il riquadro di YouTube e la cornice resta
+    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'))
 
     view = new WebContentsView({
       webPreferences: {
@@ -92,15 +99,41 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
     // Zoom per la TV (va riapplicato a ogni caricamento)
     wc.on('dom-ready', () => wc.setZoomFactor(opts.zoom()))
 
+    // Video a tutto riquadro: la vista resta dov'è (la cornice dell'app non
+    // sparisce) e la finestra dell'app resta comunque a schermo intero
+    wc.on('enter-html-full-screen', () => {
+      videoFullscreen = true
+    })
+    wc.on('leave-html-full-screen', () => {
+      videoFullscreen = false
+      setTimeout(() => {
+        const win = opts.window()
+        if (win && !win.isDestroyed() && opts.keepFullscreen() && !win.isFullScreen()) win.setFullScreen(true)
+      }, 50)
+    })
+
     // Tasti del telecomando mentre si è dentro YouTube:
     // Indietro e Home li gestisce l'app, il resto (frecce, scrittura) va a YouTube
     wc.on('before-input-event', (event, input) => {
+      const isVoice = opts.voiceKeys().includes(input.key) || opts.voiceKeys().includes(input.code)
+      if (input.type === 'keyUp') {
+        if (isVoice) {
+          event.preventDefault()
+          voiceDown = false
+          sendToUi({ type: 'key', key: 'voiceUp' })
+        }
+        return
+      }
       if (input.type !== 'keyDown') return
       if (input.key === 'Escape' || input.key === 'BrowserBack' || input.key === 'GoBack') {
         event.preventDefault()
-        sendToUi({ type: 'key', key: 'back' })
-      } else if (opts.voiceKeys().includes(input.key) || opts.voiceKeys().includes(input.code)) {
+        // Prima si esce dal video a tutto riquadro, poi si torna indietro
+        if (videoFullscreen) exitVideoFullscreen()
+        else sendToUi({ type: 'key', key: 'back' })
+      } else if (isVoice) {
         event.preventDefault()
+        if (input.isAutoRepeat || voiceDown) return
+        voiceDown = true
         sendToUi({ type: 'key', key: 'voice' })
       } else if (input.key === 'MediaStop') {
         event.preventDefault()
@@ -160,7 +193,31 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
     return image
   })
 
+  /** Esce dal video a tutto riquadro (se c'è) */
+  function exitVideoFullscreen(): void {
+    view?.webContents.executeJavaScript('document.fullscreenElement && document.exitFullscreen()', true).catch(() => undefined)
+  }
+
+  /** Video a tutto riquadro e ritorno: serve un "gesto" dell'utente, quindi lo facciamo da qui */
+  function toggleVideoFullscreen(): void {
+    if (!view) return
+    if (videoFullscreen) return exitVideoFullscreen()
+    view.webContents
+      .executeJavaScript(
+        `(() => {
+          const btn = document.querySelector('#movie_player .ytp-fullscreen-button, .html5-video-player .ytp-fullscreen-button')
+          if (btn) { btn.click(); return true }
+          const p = document.querySelector('#movie_player, .html5-video-player') || document.querySelector('video')
+          if (p && p.requestFullscreen) { p.requestFullscreen(); return true }
+          return false
+        })()`,
+        true
+      )
+      .catch(() => undefined)
+  }
+
   ipcMain.handle(IPC.ytCommand, (_e, cmd: YtCommand) => {
+    if (cmd === 'fullscreen') return toggleVideoFullscreen()
     view?.webContents.send(IPC.ytCommand, cmd)
   })
 

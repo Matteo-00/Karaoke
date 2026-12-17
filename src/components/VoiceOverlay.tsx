@@ -7,15 +7,39 @@ import { useBackHandler } from '../navigation/RemoteKeys'
 import { focusDefault } from '../navigation/spatial'
 import { pushOverlay } from '../lib/overlays'
 import { studio } from '../lib/api'
-import { VoiceEngine, pickVoiceDevice } from '../lib/voice'
+import { VoiceEngine, pickVoiceDevices } from '../lib/voice'
+import { onVoiceKey, voiceKeyIsDown } from '../lib/voiceKeys'
 
-type Phase = 'listening' | 'thinking' | 'result' | 'error'
+/**
+ * waiting   = "Tieni premuto il tasto del microfono e parla"
+ * listening = si sta registrando la voce
+ * thinking  = Whisper sta trascrivendo
+ */
+type Phase = 'waiting' | 'listening' | 'thinking' | 'result' | 'error'
 
-const MAX_MS = 8000 // ascolto massimo
-const NO_SPEECH_MS = 5000 // nessuna parola entro 5 s → stop
-const SILENCE_MS = 1200 // silenzio dopo aver parlato → fine
-const SPEECH_DB = -38
-const SILENCE_DB = -46
+/**
+ * Come si capisce che si è finito di parlare:
+ * - key:   si lascia il tasto del microfono (keyup)
+ * - audio: il microfono del telecomando torna muto (tasto lasciato)
+ * - vad:   microfono sempre acceso: si aspetta una pausa dopo aver parlato
+ */
+type Mode = 'key' | 'audio' | 'vad'
+
+/** Come è stato aperto: col tasto già premuto, perché il telecomando ha iniziato a parlare, o da un pulsante */
+export type VoiceStart = 'key' | 'audio' | 'button'
+
+const MAX_LISTEN_MS = 15_000
+const WAIT_MS = 20_000
+const TAP_MS = 450 // tasto lasciato prima di così = "clic", non "tieni premuto"
+const RELEASE_SILENCE_MS = 300
+const VAD_NO_SPEECH_MS = 6000
+const VAD_SILENCE_MS = 1200
+const VAD_MAX_MS = 10_000
+const VAD_SPEECH_DB = -40
+const VAD_SILENCE_DB = -52
+/** Sotto questo volume medio non c'è stata voce */
+const MIN_VOICE_DB = -58
+const AUTO_CONFIRM_MS = 1500
 
 interface Props {
   /** Titolo in alto, es. "Cerca con la voce" */
@@ -24,23 +48,29 @@ interface Props {
   hint: string
   /** Testo del pulsante di conferma, es. "Cerca" */
   confirmLabel: string
-  /** Motore già aperto (ascolto automatico del telecomando); altrimenti ne apre uno */
+  /** Microfoni già aperti (dalla schermata YouTube); altrimenti li apre l'overlay */
   engine?: VoiceEngine
-  /** L'ascolto è partito perché si stava già parlando: usa il pre‑ascolto */
-  preroll?: boolean
+  start?: VoiceStart
   onResult: (text: string) => void
   onClose: () => void
 }
 
-/** "Ti ascolto…" → "Sto capendo…" → "Ho capito: «…»" */
-export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, preroll = false, onResult, onClose }: Props) {
-  const [phase, setPhase] = useState<Phase>('listening')
+/** Tieni premuto 🎤 → "Ti ascolto…" → lasci → "Sto capendo…" → "Ho capito: «…»" → cerca */
+export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start = 'button', onResult, onClose }: Props) {
+  const [phase, setPhase] = useState<Phase>(start === 'button' ? 'waiting' : 'listening')
+  const [mode, setMode] = useState<Mode>('key')
   const [text, setText] = useState('')
   const [error, setError] = useState('')
   const [level, setLevel] = useState(-100)
   const [model, setModel] = useState<VoiceStatus>({ state: 'idle' })
   const [attempt, setAttempt] = useState(0)
   const own = useRef<VoiceEngine | null>(null)
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  /** Riprova partendo subito in ascolto (tasto premuto di nuovo) */
+  const restartWith = useRef<VoiceStart>(start)
+  const onResultRef = useRef(onResult)
+  onResultRef.current = onResult
 
   useEffect(() => pushOverlay(), [])
   useBackHandler(() => {
@@ -52,22 +82,110 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, prerol
     return studio.voice.onStatus(setModel)
   }, [])
 
-  // Ascolto
+  // ------------------------------------------------ ascolto
   useEffect(() => {
     let alive = true
     let timer: number | undefined
-    const run = async () => {
+    let eng: VoiceEngine | null = null
+    let m: Mode = 'key'
+    let listenStart = 0
+    let keyDownAt = 0
+    let keyReleased = false
+    /** Tasto lasciato mentre i microfoni si stavano ancora aprendo */
+    let releasedEarly = false
+    // vad
+    let spoke = false
+    let lastLoud = 0
+    const begin = restartWith.current
+    restartWith.current = 'button'
+    const openedAt = performance.now()
+
+    const startListening = (how: Mode) => {
+      if (!eng) return
+      m = how
+      setMode(how)
+      listenStart = performance.now()
+      spoke = false
+      lastLoud = listenStart
+      keyReleased = how !== 'key'
+      finished = false
+      eng.start(true)
       setPhase('listening')
+    }
+
+    let finished = false
+    const finish = async () => {
+      if (!eng || !alive || finished) return
+      finished = true
+      window.clearInterval(timer)
+      const cap = eng.finish()
+      if (cap.samples.length < 16_000 * 0.3 || cap.db < MIN_VOICE_DB) {
+        setError(m === 'vad' ? 'Non ho sentito niente' : 'Non ho sentito niente: tieni premuto il tasto 🎤 mentre parli')
+        setPhase('error')
+        return
+      }
+      // Impariamo qual è il microfono del telecomando, per le prossime volte
+      if (cap.gated && cap.label) {
+        studio.settings.get().then((s) => {
+          if (!s.voiceMicLabel) studio.settings.set({ voiceMicLabel: cap.label })
+        })
+      }
+      setPhase('thinking')
+      try {
+        const t = await studio.voice.transcribe(cap.samples)
+        if (!alive) return
+        if (!t) {
+          setError('Non ho capito bene')
+          setPhase('error')
+        } else {
+          setText(t)
+          setPhase('result')
+        }
+      } catch {
+        if (!alive) return
+        setError('La voce non è ancora pronta: serve internet la prima volta')
+        setPhase('error')
+      }
+    }
+
+    const offKey = onVoiceKey((dir) => {
+      if (!alive) return
+      if (!eng) {
+        if (dir === 'up') releasedEarly = true
+        return
+      }
+      const p = phaseRef.current
+      if (dir === 'down') {
+        keyDownAt = performance.now()
+        if (p === 'waiting') startListening('key')
+        return
+      }
+      // tasto lasciato
+      if (p !== 'listening' || keyReleased) return
+      keyReleased = true
+      const held = performance.now() - (keyDownAt || listenStart)
+      if (m === 'key' && held < TAP_MS) {
+        // Un clic veloce: il telecomando forse manda il tasto solo all'inizio.
+        // Si continua ad ascoltare finché il microfono parla, o fino a una pausa.
+        m = eng.gatedActive() ? 'audio' : 'vad'
+        setMode(m)
+        return
+      }
+      finish()
+    })
+
+    const run = async () => {
       setText('')
-      let engine = shared
-      if (!engine || !engine.isOpen) {
+      setError('')
+      eng = shared && shared.isOpen ? shared : null
+      if (!eng) {
         try {
           const s = await studio.settings.get()
-          const dev = await pickVoiceDevice(s.voiceMicLabel, s.mixerLabelHint)
-          if (!dev) throw new Error('Non trovo nessun microfono')
+          const devs = await pickVoiceDevices(s.voiceMicLabel, s.mixerLabelHint)
+          if (!devs.length) throw new Error('Non trovo nessun microfono')
           own.current ??= new VoiceEngine()
-          if (!own.current.isOpen) await own.current.open(dev.deviceId)
-          engine = own.current
+          if (!own.current.isOpen) await own.current.open(devs)
+          eng = own.current
         } catch (e) {
           if (!alive) return
           setError((e as Error).message || 'Non riesco ad aprire il microfono')
@@ -76,74 +194,124 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, prerol
         }
       }
       if (!alive) return
-      const eng = engine
-      eng.start(preroll && attempt === 0)
-      const started = performance.now()
-      let spoke = preroll && attempt === 0
-      let lastLoud = performance.now()
-      timer = window.setInterval(async () => {
+
+      if (begin === 'key' || (begin === 'button' && voiceKeyIsDown())) {
+        keyDownAt = performance.now()
+        startListening('key')
+        if (releasedEarly) {
+          // Un clic veloce: si ascolta finché il microfono parla, o fino a una pausa
+          keyReleased = true
+          m = eng.gatedActive() ? 'audio' : 'vad'
+          setMode(m)
+        }
+      } else if (begin === 'audio') startListening('audio')
+      else setPhase('waiting')
+
+      timer = window.setInterval(() => {
+        if (!eng) return
         const now = performance.now()
         setLevel(eng.level)
-        if (eng.level > SPEECH_DB) {
-          spoke = true
-          lastLoud = now
-        } else if (eng.level > SILENCE_DB) {
-          lastLoud = spoke ? now : lastLoud
-        }
-        const done =
-          now - started > MAX_MS || (!spoke && now - started > NO_SPEECH_MS) || (spoke && now - lastLoud > SILENCE_MS)
-        if (!done) return
-        window.clearInterval(timer)
-        const samples = eng.finish()
-        if (!spoke) {
-          setError('Non ho sentito niente')
-          setPhase('error')
+        const p = phaseRef.current
+
+        if (p === 'waiting') {
+          // Il microfono del telecomando si è acceso: il tasto è premuto
+          if (eng.gatedActiveFor(80)) return startListening('audio')
+          // Microfono sempre acceso (non "a tasto"): basta parlare
+          if (now - openedAt > 1600 && (!eng.hasGated() || eng.openMicSpeechFor(300))) return startListening('vad')
+          if (now - openedAt > WAIT_MS) {
+            window.clearInterval(timer)
+            onClose()
+          }
           return
         }
-        setPhase('thinking')
-        try {
-          const t = await studio.voice.transcribe(samples)
-          if (!alive) return
-          if (!t) {
-            setError('Non ho capito bene')
-            setPhase('error')
-          } else {
-            setText(t)
-            setPhase('result')
-          }
-        } catch {
-          if (!alive) return
-          setError('La voce non è ancora pronta: serve internet la prima volta')
-          setPhase('error')
+        if (p !== 'listening' || !eng.isCapturing) return
+
+        const elapsed = now - listenStart
+        if (elapsed > MAX_LISTEN_MS) return void finish()
+        if (m === 'key') {
+          // Se il keyup si perde, ce ne accorgiamo dal microfono che torna muto
+          if (elapsed > 1000 && eng.gatedSilentFor(800)) finish()
+          return
         }
-      }, 100)
+        if (m === 'audio') {
+          if (eng.gatedSilentFor(RELEASE_SILENCE_MS)) finish()
+          return
+        }
+        // vad
+        if (eng.level > VAD_SPEECH_DB) {
+          spoke = true
+          lastLoud = now
+        } else if (eng.level > VAD_SILENCE_DB && spoke) lastLoud = now
+        if (elapsed > VAD_MAX_MS || (!spoke && elapsed > VAD_NO_SPEECH_MS) || (spoke && now - lastLoud > VAD_SILENCE_MS)) finish()
+      }, 50)
     }
     run()
     return () => {
       alive = false
+      offKey()
       window.clearInterval(timer)
+      if (eng?.isCapturing) eng.finish()
     }
-  }, [attempt, shared, preroll])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, shared])
 
   useEffect(() => () => own.current?.close(), [])
 
-  // Con il risultato: conferma automatica dopo 2,5 secondi
+  // Con il risultato o un errore: premere di nuovo il microfono = riprova subito
+  useEffect(() => {
+    if (phase !== 'result' && phase !== 'error') return
+    return onVoiceKey((dir) => {
+      if (dir !== 'down') return
+      restartWith.current = 'key'
+      setAttempt((a) => a + 1)
+    })
+  }, [phase])
+
+  // Con il risultato: conferma automatica
   useEffect(() => {
     if (phase !== 'result') return
-    const id = window.setTimeout(() => onResult(text), 2500)
+    const id = window.setTimeout(() => confirm(text), AUTO_CONFIRM_MS)
     return () => window.clearTimeout(id)
-  }, [phase, text, onResult])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, text])
+
+  const confirm = (t: string) => {
+    studio.voice.remember(t).catch(() => undefined)
+    onResultRef.current(t)
+  }
 
   useEffect(() => {
     requestAnimationFrame(() => focusDefault())
   }, [phase])
 
   const ring = Math.min(1, Math.max(0, (level + 60) / 50))
+  const retry = () => {
+    restartWith.current = 'button'
+    setAttempt((a) => a + 1)
+  }
 
   return createPortal(
     <div data-nav-scope="" className="t-overlay anim-fade fixed inset-0 z-50 flex items-center justify-center">
       <div className="t-dialog anim-pop flex w-[60rem] max-w-[94vw] flex-col items-center gap-7 rounded-[2.25rem] border-2 px-12 py-11 text-center shadow-2xl">
         <h2 className="text-[2.6rem] font-black">{title}</h2>
+
+        {phase === 'waiting' && (
+          <>
+            <div className="relative flex size-[13rem] items-center justify-center">
+              <span className="anim-rec absolute inset-[1.5rem] rounded-full bg-rec/20" />
+              <span className="t-surface relative flex size-[8rem] items-center justify-center rounded-full border-4 border-rec text-rec shadow-xl">
+                <Mic className="size-[4.2rem]" strokeWidth={2.4} />
+              </span>
+            </div>
+            <div className="text-[2.3rem] leading-tight font-black">
+              Tieni premuto il tasto <Mic className="inline size-[2.2rem] align-[-0.2rem] text-rec" strokeWidth={2.8} /> del telecomando e parla
+            </div>
+            <div className="t-muted text-[1.6rem] font-bold">Lascialo quando hai finito. {hint}</div>
+            <Button variant="neutral" icon={<X />} autoFocusNav onClick={onClose}>
+              Annulla
+            </Button>
+          </>
+        )}
 
         {phase === 'listening' && (
           <>
@@ -157,8 +325,10 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, prerol
                 <Mic className="size-[4.2rem]" strokeWidth={2.4} />
               </span>
             </div>
-            <div className="text-[2.2rem] font-black">Ti ascolto… parla adesso</div>
-            <div className="t-muted text-[1.6rem] font-bold">{hint}</div>
+            <div className="text-[2.2rem] font-black">Ti ascolto…</div>
+            <div className="t-muted text-[1.6rem] font-bold">
+              {mode === 'vad' ? `Parla adesso. ${hint}` : 'Parla e lascia il tasto quando hai finito'}
+            </div>
             <Button variant="neutral" icon={<X />} autoFocusNav onClick={onClose}>
               Annulla
             </Button>
@@ -180,13 +350,14 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, prerol
             <div className="t-muted text-[1.7rem] font-bold">Ho capito:</div>
             <div className="t-surface max-w-full rounded-[1.4rem] border-2 px-8 py-5 text-[2.6rem] leading-tight font-black">«{text}»</div>
             <div className="flex gap-5">
-              <Button variant="success" icon={<Search />} autoFocusNav onClick={() => onResult(text)}>
+              <Button variant="success" icon={<Search />} autoFocusNav onClick={() => confirm(text)}>
                 {confirmLabel}
               </Button>
-              <Button variant="neutral" icon={<RotateCcw />} onClick={() => setAttempt((a) => a + 1)}>
+              <Button variant="neutral" icon={<RotateCcw />} onClick={retry}>
                 Riprova
               </Button>
             </div>
+            <div className="t-muted text-[1.4rem] font-bold">Sbagliato? Tieni premuto di nuovo il tasto 🎤 e ripeti</div>
           </>
         )}
 
@@ -195,7 +366,7 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, prerol
             <MicOff className="t-muted size-[6rem]" />
             <div className="text-[2.2rem] font-black">{error}</div>
             <div className="flex gap-5">
-              <Button variant="accent" icon={<RotateCcw />} autoFocusNav onClick={() => setAttempt((a) => a + 1)}>
+              <Button variant="accent" icon={<RotateCcw />} autoFocusNav onClick={retry}>
                 Riprova
               </Button>
               <Button variant="neutral" icon={<X />} onClick={onClose}>

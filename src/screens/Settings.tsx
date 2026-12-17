@@ -23,6 +23,7 @@ import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
 import { OnScreenKeyboard } from '../components/OnScreenKeyboard'
 import { VoiceOverlay } from '../components/VoiceOverlay'
+import { setCustomVoiceKey } from '../lib/voiceKeys'
 import { VuMeter } from '../components/VuMeter'
 import { useToast } from '../components/Toast'
 import { useBackHandler } from '../navigation/RemoteKeys'
@@ -93,6 +94,7 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
 
   const save = async (patch: Partial<StudioSettings>, message = 'Salvato ✔') => {
     const next = await studio.settings.set(patch)
+    setCustomVoiceKey(next.voiceKey)
     setS((cur) => (cur ? { ...cur, ...next } : cur))
     onChanged(next)
     toast({ tone: 'success', message })
@@ -167,14 +169,14 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
                 <Status ok={null}>Si prepara da sola pochi secondi dopo l'avvio</Status>
               )}
             </Row>
-            <Row label="Microfono per la voce" hint="Quello del telecomando. «Automatico» = un microfono diverso dal mixer">
+            <Row label="Microfono per la voce" hint="Quello del telecomando. «Automatico» = lo riconosce da solo la prima volta che lo usi">
               <Chips
                 options={[{ value: '', label: 'Automatico' }, ...inputs.map((d) => ({ value: d.label, label: d.label || 'Senza nome' }))]}
                 value={s.voiceMicLabel}
                 onChange={(v) => save({ voiceMicLabel: v })}
               />
             </Row>
-            <Row label="Tasto del microfono" hint="Il tasto del telecomando che avvia la ricerca vocale">
+            <Row label="Tasto del microfono" hint="Si tiene premuto mentre si parla. Se non funziona, premi «Imposta tasto»">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-[1.6rem] font-black">{s.voiceKey || 'Standard'}</span>
                 <Button size="md" variant={learning ? 'accent' : 'neutral'} icon={<Keyboard />} onClick={() => setLearning(true)}>
@@ -187,7 +189,17 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
                 )}
               </div>
             </Row>
-            <Row label="Ascolto automatico" hint="Tieni premuto il microfono del telecomando e parla: la ricerca parte da sola">
+            <Row label="Precisione" hint="«Precisa» capisce molto meglio cantanti e titoli (si scarica una volta, ~500 MB)">
+              <Chips
+                options={[
+                  { value: 'precisa', label: 'Precisa (consigliata)' },
+                  { value: 'veloce', label: 'Veloce' }
+                ]}
+                value={s.voiceModel}
+                onChange={(v) => save({ voiceModel: v }, 'Preparo la nuova voce…')}
+              />
+            </Row>
+            <Row label="Senza tasto" hint="Se il telecomando non manda nessun tasto: basta tenere premuto il microfono e parlare">
               <Chips
                 options={[
                   { value: true, label: 'Sì' },
@@ -358,7 +370,7 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
       {modal === 'voiceTest' && (
         <VoiceOverlay
           title="Prova la voce"
-          hint="Dì qualcosa, per esempio «Nel blu dipinto di blu»"
+          hint="Per esempio «Nel blu dipinto di blu»"
           confirmLabel="OK"
           onClose={() => setModal(null)}
           onResult={(t) => {

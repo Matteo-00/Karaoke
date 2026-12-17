@@ -12,7 +12,7 @@ import { settings, SETTINGS_DEFAULTS } from './settings'
 import { setupYouTube } from './youtube'
 import { Library, defaultRoot } from './library'
 import { copyToUsb, listUsbDrives, startPhoneShare, stopPhoneShare } from './share'
-import { onVoiceStatus, transcribe, voiceStatus, warmUpVoice } from './voice'
+import { onVoiceStatus, rememberPhrase, reloadVoice, setVoiceModelSource, transcribe, voiceStatus, warmUpVoice } from './voice'
 
 // __dirname è fornito da electron-vite anche nel bundle ESM
 
@@ -82,6 +82,20 @@ function applyAutoStart(): void {
   // Solo per l'app installata: in sviluppo non registriamo l'avvio con Windows
   if (!app.isPackaged || process.platform !== 'win32') return
   app.setLoginItemSettings({ openAtLogin: settings.get('autoStart') })
+  if (settings.get('autoStart')) removeStartupDelay()
+}
+
+/**
+ * Windows 11 aspetta ~10 secondi prima di lanciare i programmi di avvio.
+ * Su questo PC l'app È il programma: togliamo l'attesa (solo per questo utente).
+ */
+function removeStartupDelay(): void {
+  const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize'
+  for (const name of ['StartupDelayInMSec', 'WaitForIdleState']) {
+    execFile('reg', ['add', key, '/v', name, '/t', 'REG_DWORD', '/d', '0', '/f'], { windowsHide: true }, (err) => {
+      if (err) log('attesa di avvio di Windows non modificata:', err.message)
+    })
+  }
 }
 
 // ---------------------------------------------------------------- finestra
@@ -211,6 +225,7 @@ function registerIpc(): void {
     for (const [k, v] of Object.entries(clean)) settings.set(k as keyof StudioSettings, v as never)
     if ('autoStart' in clean) applyAutoStart()
     if ('youtubeZoom' in clean) youtube?.applyZoom()
+    if ('voiceModel' in clean) reloadVoice(log)
     if ('appName' in clean) mainWindow?.setTitle(settings.get('appName'))
     log('impostazioni cambiate:', Object.keys(clean).join(', ') || '-')
     return settings.store
@@ -300,6 +315,9 @@ function registerIpc(): void {
   // Voce (Whisper in locale)
   ipcMain.handle(IPC.voiceTranscribe, async (_e, samples: Float32Array) => transcribe(samples, log))
   ipcMain.handle(IPC.voiceStatus, () => voiceStatus())
+  ipcMain.handle(IPC.voiceRemember, (_e, text: string) => {
+    if (typeof text === 'string') rememberPhrase(text)
+  })
   onVoiceStatus((s) => mainWindow?.webContents.send(IPC.voiceStatusEvent, s))
 
   ipcMain.handle(IPC.libPurge, async (_e, id: string) => (await lib()).purge(id))
@@ -318,7 +336,8 @@ function onReady(): void {
   log(`avvio di Studio Karaoke ${app.getVersion()}`)
   registerIpc()
   // Il modello della voce si prepara in sottofondo, dopo l'avvio
-  setTimeout(() => warmUpVoice(log), 15_000)
+  setVoiceModelSource(() => settings.get('voiceModel'))
+  setTimeout(() => warmUpVoice(log), 8_000)
   lib()
     .then(() => scheduleCleanup())
     .catch((err) => log('errore archivio:', err))
@@ -332,6 +351,7 @@ function onReady(): void {
     // STUDIO_YT_URL permette di provare l'app con una pagina di test (vedi dev/finto-youtube)
     url: () => process.env.STUDIO_YT_URL || settings.get('youtubeUrl'),
     voiceKeys: () => voiceKeys(),
+    keepFullscreen: () => !windowed,
     zoom: () => settings.get('youtubeZoom'),
     log
   })
@@ -390,6 +410,7 @@ function sanitizeSettings(p: Partial<StudioSettings>): Partial<StudioSettings> {
   if (num(p.trashDays, 1, 365)) out.trashDays = Math.round(p.trashDays!)
   if (typeof p.voiceKey === 'string') out.voiceKey = p.voiceKey.slice(0, 40)
   if (typeof p.voiceAuto === 'boolean') out.voiceAuto = p.voiceAuto
+  if (p.voiceModel === 'precisa' || p.voiceModel === 'veloce') out.voiceModel = p.voiceModel
   return out
 }
 

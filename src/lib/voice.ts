@@ -1,14 +1,28 @@
 /**
  * Cattura della voce per la ricerca vocale e la dettatura.
  *
- * Tiene sempre in memoria l'ultimo secondo di audio ("pre‑ascolto"), così le
- * prime parole non si perdono anche se l'ascolto parte un attimo dopo.
+ * Funziona come i telecomandi delle TV: **si tiene premuto il tasto del
+ * microfono, si parla, si lascia il tasto** e parte la ricerca.
+ *
+ * Il microfono del telecomando manda audio SOLO mentre il tasto è premuto:
+ * a tasto lasciato manda "silenzio digitale" (campioni a zero). Per questo
+ * riconosciamo il tasto premuto in due modi, qualunque telecomando si usi:
+ * - dal tasto stesso (keydown/keyup), se il telecomando lo invia;
+ * - dall'audio: il microfono passa da silenzio digitale a segnale e viceversa.
+ *
+ * Se non si sa quale ingresso è il telecomando, si ascoltano tutti i
+ * microfoni (tranne il mixer) e alla fine si usa quello che ha sentito di più.
+ *
  * Produce audio mono a 16 kHz, il formato che serve a Whisper.
  */
 import { findMixer } from '../hooks/useAudioDevices'
 
 const TARGET_RATE = 16_000
-const PREROLL_SEC = 1
+const PREROLL_SEC = 0.6
+/** Sotto questo picco il campione è "silenzio digitale" (tasto non premuto) */
+const DIGITAL_SILENCE = 2e-4
+/** Finestra per capire se un microfono "tace del tutto" quando è a riposo */
+const GATE_WINDOW_MS = 4000
 
 export interface VoiceDevice {
   deviceId: string
@@ -17,68 +31,128 @@ export interface VoiceDevice {
   separate: boolean
 }
 
-/** Sceglie il microfono per la voce: quello impostato, altrimenti uno diverso dal mixer, altrimenti il mixer */
-export async function pickVoiceDevice(voiceLabel: string, mixerHint: string): Promise<VoiceDevice | null> {
-  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
-    (d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications'
-  )
-  if (!inputs.length) return null
-  const mixer = findMixer(inputs, mixerHint)
-  const chosen = voiceLabel ? inputs.find((d) => d.label === voiceLabel) : undefined
-  const other = inputs.find((d) => d.deviceId !== mixer?.deviceId)
-  const dev = chosen ?? other ?? mixer ?? inputs[0]
-  return { deviceId: dev.deviceId, label: dev.label, separate: dev.deviceId !== mixer?.deviceId }
+function audioInputs(list: MediaDeviceInfo[]) {
+  return list.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications')
 }
 
-export class VoiceEngine {
+/**
+ * Microfoni da ascoltare per la voce: quello scelto nelle impostazioni;
+ * altrimenti tutti tranne il mixer; altrimenti il mixer.
+ */
+export async function pickVoiceDevices(voiceLabel: string, mixerHint: string): Promise<VoiceDevice[]> {
+  const inputs = audioInputs(await navigator.mediaDevices.enumerateDevices())
+  if (!inputs.length) return []
+  const mixer = findMixer(inputs, mixerHint)
+  const chosen = voiceLabel ? inputs.find((d) => d.label === voiceLabel) : undefined
+  if (chosen) return [{ deviceId: chosen.deviceId, label: chosen.label, separate: chosen.deviceId !== mixer?.deviceId }]
+  const others = inputs.filter((d) => d.deviceId !== mixer?.deviceId)
+  if (others.length) return others.map((d) => ({ deviceId: d.deviceId, label: d.label, separate: true }))
+  const dev = mixer ?? inputs[0]
+  return [{ deviceId: dev.deviceId, label: dev.label, separate: false }]
+}
+
+/** Un singolo microfono in ascolto */
+class MicChannel {
   private stream: MediaStream | null = null
   private ctx: AudioContext | null = null
   private proc: ScriptProcessorNode | null = null
   private ring: Float32Array[] = []
   private ringLen = 0
   private capture: Float32Array[] | null = null
-  private rate = 48_000
-  /** Livello attuale in dB (−100 … 0) */
+  /** Storia breve: [istante, silenzio digitale?] per capire se è "a tasto" */
+  private history: [number, boolean][] = []
+  rate = 48_000
   level = -100
-  onLevel: ((db: number) => void) | null = null
+  /** Il microfono sta mandando segnale (non silenzio digitale) */
+  active = false
+  activeSince = 0
+  silentSince = performance.now()
+  /** Energia raccolta durante la cattura (per scegliere il microfono giusto) */
+  captureEnergy = 0
+  captureCount = 0
+  /** Durante la cattura questo microfono ha mandato segnale */
+  activeDuringCapture = false
+  /** Da quando il volume è alto (voce): per i microfoni sempre accesi */
+  loudSince = 0
 
-  async open(deviceId: string): Promise<void> {
-    this.close()
+  constructor(readonly device: VoiceDevice) {}
+
+  async open(): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({
-      // Per la voce sì alla riduzione del rumore: aiuta il riconoscimento
-      audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      // Audio "grezzo": niente filtri del sistema, rovinerebbero il
+      // riconoscimento e nasconderebbero il silenzio digitale
+      audio: {
+        deviceId: { exact: this.device.deviceId },
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        channelCount: 1
+      }
     })
     this.ctx = new AudioContext()
     this.rate = this.ctx.sampleRate
     const src = this.ctx.createMediaStreamSource(this.stream)
-    this.proc = this.ctx.createScriptProcessor(4096, 1, 1)
+    this.proc = this.ctx.createScriptProcessor(2048, 1, 1)
     const silent = this.ctx.createGain()
     silent.gain.value = 0 // serve solo a far girare il processore: nessun suono esce
     src.connect(this.proc)
     this.proc.connect(silent).connect(this.ctx.destination)
-    this.proc.onaudioprocess = (e) => {
-      const data = new Float32Array(e.inputBuffer.getChannelData(0))
-      let peak = 0
-      for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]))
-      this.level = 20 * Math.log10(peak || 1e-5)
-      this.onLevel?.(this.level)
-      if (this.capture) this.capture.push(data)
-      this.ring.push(data)
-      this.ringLen += data.length
-      while (this.ringLen - this.ring[0].length > this.rate * PREROLL_SEC) this.ringLen -= this.ring.shift()!.length
+    this.proc.onaudioprocess = (e) => this.onAudio(new Float32Array(e.inputBuffer.getChannelData(0)))
+  }
+
+  private onAudio(data: Float32Array) {
+    const now = performance.now()
+    let peak = 0
+    let energy = 0
+    for (let i = 0; i < data.length; i++) {
+      const v = Math.abs(data[i])
+      if (v > peak) peak = v
+      energy += data[i] * data[i]
     }
+    this.level = 20 * Math.log10(peak || 1e-6)
+    const silentNow = peak < DIGITAL_SILENCE
+    if (silentNow) {
+      if (this.active) this.silentSince = now
+      this.active = false
+    } else {
+      if (!this.active) this.activeSince = now
+      this.active = true
+    }
+    this.history.push([now, silentNow])
+    while (this.history.length && now - this.history[0][0] > GATE_WINDOW_MS) this.history.shift()
+
+    if (this.level > -40) this.loudSince ||= now
+    else this.loudSince = 0
+    if (this.capture) {
+      if (!silentNow) this.activeDuringCapture = true
+      this.capture.push(data)
+      this.captureEnergy += energy
+      this.captureCount += data.length
+    }
+    this.ring.push(data)
+    this.ringLen += data.length
+    while (this.ringLen - this.ring[0].length > this.rate * PREROLL_SEC) this.ringLen -= this.ring.shift()!.length
   }
 
-  get isOpen() {
-    return !!this.stream
+  /**
+   * true se a riposo questo microfono manda silenzio digitale: è il
+   * comportamento del microfono del telecomando (parla solo a tasto premuto).
+   * Guardiamo il periodo PRIMA dell'ultima accensione.
+   */
+  isGated(): boolean {
+    const until = this.active ? this.activeSince : performance.now()
+    const before = this.history.filter(([t]) => t < until)
+    if (before.length < 20) return false
+    return before.filter(([, s]) => s).length / before.length > 0.85
   }
 
-  /** Inizia a raccogliere l'audio (con il pre‑ascolto) */
-  start(preroll = true): void {
+  start(preroll: boolean) {
     this.capture = preroll ? [...this.ring] : []
+    this.captureEnergy = 0
+    this.captureCount = 0
+    this.activeDuringCapture = this.active
   }
 
-  /** Smette di raccogliere e restituisce audio mono 16 kHz */
   finish(): Float32Array {
     const chunks = this.capture ?? []
     this.capture = null
@@ -89,10 +163,16 @@ export class VoiceEngine {
       all.set(c, o)
       o += c.length
     }
-    return resample(all, this.rate, TARGET_RATE)
+    return all
   }
 
-  close(): void {
+  /** Volume medio della voce raccolta (dB) */
+  captureDb(): number {
+    const rms = Math.sqrt(this.captureEnergy / Math.max(1, this.captureCount))
+    return 20 * Math.log10(rms || 1e-6)
+  }
+
+  close() {
     this.proc?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
     this.ctx?.close().catch(() => undefined)
@@ -100,12 +180,126 @@ export class VoiceEngine {
     this.ctx = null
     this.proc = null
     this.capture = null
-    this.ring = []
-    this.ringLen = 0
   }
 }
 
-/** Ricampionamento semplice (media dei campioni) */
+export interface VoiceCapture {
+  /** Audio mono 16 kHz pronto per Whisper */
+  samples: Float32Array
+  /** Volume medio (dB): sotto ~-55 non c'è voce */
+  db: number
+  /** Microfono che ha sentito meglio */
+  label: string
+  /** true se quel microfono è "a tasto" (il telecomando) */
+  gated: boolean
+}
+
+/** Tutti i microfoni da cui può arrivare la voce */
+export class VoiceEngine {
+  private channels: MicChannel[] = []
+  private capturing = false
+
+  async open(devices: VoiceDevice[]): Promise<void> {
+    this.close()
+    for (const d of devices) {
+      const ch = new MicChannel(d)
+      try {
+        await ch.open()
+        this.channels.push(ch)
+      } catch {
+        ch.close() // un microfono che non si apre non deve bloccare gli altri
+      }
+    }
+    if (!this.channels.length) throw new Error('Non riesco ad aprire il microfono')
+  }
+
+  get isOpen() {
+    return this.channels.length > 0
+  }
+
+  /** Livello più alto tra i microfoni (dB) */
+  get level(): number {
+    return Math.max(-100, ...this.channels.map((c) => c.level))
+  }
+
+  /** C'è almeno un microfono "a tasto" (telecomando) */
+  hasGated(): boolean {
+    return this.channels.some((c) => c.isGated() || (!c.active && performance.now() - c.silentSince > 1500))
+  }
+
+  /** Un microfono "a tasto" si è appena acceso da almeno `ms`: il tasto è premuto */
+  gatedActiveFor(ms: number): boolean {
+    const now = performance.now()
+    return this.channels.some((c) => c.active && c.isGated() && now - c.activeSince >= ms)
+  }
+
+  /** I microfoni "a tasto" che hanno parlato sono tornati in silenzio da almeno `ms`: tasto lasciato */
+  gatedSilentFor(ms: number): boolean {
+    const now = performance.now()
+    const gated = this.channels.filter((c) => c.isGated() && c.activeDuringCapture)
+    return gated.length > 0 && gated.every((c) => !c.active && now - c.silentSince >= ms)
+  }
+
+  /** Un microfono sempre acceso (non "a tasto") sente qualcuno parlare da almeno `ms` */
+  openMicSpeechFor(ms: number): boolean {
+    const now = performance.now()
+    return this.channels.some((c) => !c.isGated() && c.loudSince > 0 && now - c.loudSince >= ms)
+  }
+
+  /** Qualche microfono "a tasto" sta mandando segnale */
+  gatedActive(): boolean {
+    return this.channels.some((c) => c.active && c.isGated())
+  }
+
+  get isCapturing() {
+    return this.capturing
+  }
+
+  /** Inizia a raccogliere l'audio (con ~0,6 s di pre‑ascolto) */
+  start(preroll = true): void {
+    this.capturing = true
+    for (const c of this.channels) c.start(preroll)
+  }
+
+  /** Smette di raccogliere e restituisce l'audio del microfono che ha sentito meglio */
+  finish(): VoiceCapture {
+    this.capturing = false
+    let best: MicChannel | null = null
+    let bestDb = -200
+    let bestRaw: Float32Array = new Float32Array(0)
+    for (const c of this.channels) {
+      const db = c.captureDb()
+      const raw = c.finish()
+      if (db > bestDb) {
+        best = c
+        bestDb = db
+        bestRaw = raw
+      }
+    }
+    const samples = normalize(resample(bestRaw, best?.rate ?? 48_000, TARGET_RATE))
+    return { samples, db: bestDb, label: best?.device.label ?? '', gated: !!best?.isGated() }
+  }
+
+  close(): void {
+    for (const c of this.channels) c.close()
+    this.channels = []
+    this.capturing = false
+  }
+}
+
+/** Porta la voce a un volume costante (al massimo ×20) */
+function normalize(x: Float32Array): Float32Array {
+  let peak = 0
+  for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]))
+  if (peak < 1e-4) return x
+  const gain = Math.min(20, 0.9 / peak)
+  if (gain <= 1.05) return x
+  const out = new Float32Array(x.length)
+  for (let i = 0; i < x.length; i++) out[i] = x[i] * gain
+  return out
+}
+
+/** Ricampionamento con un semplice filtro (media dei campioni) */
 function resample(input: Float32Array, from: number, to: number): Float32Array {
   if (from === to) return input
   const ratio = from / to

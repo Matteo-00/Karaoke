@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowBigUp, Check, Delete, Eraser, Mic, Space } from 'lucide-react'
-import { VoiceOverlay } from './VoiceOverlay'
+import { VoiceOverlay, type VoiceStart } from './VoiceOverlay'
+import { onVoiceKey } from '../lib/voiceKeys'
 
 const ROWS = [
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
@@ -26,7 +27,15 @@ interface Props {
  */
 export function OnScreenKeyboard({ value, onChange, onOk, okLabel = 'OK', placeholder, dictateHint }: Props) {
   const [shift, setShift] = useState(false)
-  const [dictating, setDictating] = useState(false)
+  const [dictating, setDictating] = useState<VoiceStart | false>(false)
+
+  // Tenendo premuto il tasto del microfono del telecomando si detta subito
+  useEffect(() => {
+    if (!dictateHint || dictating) return
+    return onVoiceKey((dir) => {
+      if (dir === 'down') setDictating('key')
+    })
+  }, [dictateHint, dictating])
   // Prima lettera e dopo uno spazio: maiuscola automatica
   const autoCap = value.length === 0 || value.endsWith(' ')
   const upper = shift !== autoCap
@@ -134,7 +143,7 @@ export function OnScreenKeyboard({ value, onChange, onOk, okLabel = 'OK', placeh
             type="button"
             data-nav=""
             data-nav-compact=""
-            onClick={() => setDictating(true)}
+            onClick={() => setDictating('button')}
             className="t-btn-danger col-span-2 flex h-[4.3rem] items-center justify-center gap-2 rounded-[0.9rem] border-2 text-[1.5rem] font-extrabold"
           >
             <Mic className="size-[1.9rem]" strokeWidth={2.6} /> Detta
@@ -156,6 +165,7 @@ export function OnScreenKeyboard({ value, onChange, onOk, okLabel = 'OK', placeh
         <VoiceOverlay
           title="Detta con la voce"
           hint={dictateHint}
+          start={dictating}
           confirmLabel="Usa questo"
           onClose={() => setDictating(false)}
           onResult={(text) => {

@@ -40,9 +40,13 @@ export interface StudioSettings {
   trashDays: number
   /** Tasto del telecomando che avvia la ricerca vocale (vuoto = tasti standard) */
   voiceKey: string
-  /** Avvia la ricerca da sola quando si parla nel microfono del telecomando */
+  /** Avvia la ricerca da sola quando si tiene premuto il microfono del telecomando */
   voiceAuto: boolean
+  /** Precisione del riconoscimento vocale */
+  voiceModel: VoiceModel
 }
+
+export type VoiceModel = 'precisa' | 'veloce'
 
 export interface SettingsApi {
   get(): Promise<StudioSettings & { version: string; dataRootResolved: string }>
@@ -74,6 +78,7 @@ export type YtCommand =
   | 'restart' // riporta il video all'inizio
   | 'release' // smette di trattenere il video (resta in pausa)
   | 'forget' // il prossimo play dello stesso video chiede di nuovo
+  | 'fullscreen' // video a tutto riquadro (dentro la cornice dell'app) e ritorno
 
 /** Eventi che arrivano da YouTube (script di preload) o dal processo principale */
 export type YtEvent =
@@ -89,7 +94,7 @@ export type YtEvent =
       duration: number
     }
   | { type: 'ended'; videoId: string }
-  | { type: 'key'; key: 'back' | 'home' | 'stop' | 'voice' }
+  | { type: 'key'; key: 'back' | 'home' | 'stop' | 'voice' | 'voiceUp' }
   /** YouTube ha preso (true) o perso (false) il focus della tastiera */
   | { type: 'focus'; youtube: boolean }
 
@@ -188,6 +193,7 @@ export const IPC = {
   setLogs: 'settings:logs',
   voiceTranscribe: 'voice:transcribe',
   voiceStatus: 'voice:status',
+  voiceRemember: 'voice:remember',
   voiceStatusEvent: 'voice:status-event',
   ytSearch: 'yt:search'
 } as const
@@ -314,5 +320,7 @@ export interface VoiceApi {
   /** Trascrive audio mono a 16 kHz (italiano) */
   transcribe(samples: Float32Array): Promise<string>
   status(): Promise<VoiceStatus>
+  /** Ricorda una ricerca confermata (migliora il riconoscimento dei nomi) */
+  remember(text: string): Promise<void>
   onStatus(cb: (s: VoiceStatus) => void): () => void
 }

@@ -39,6 +39,7 @@ const api: StudioApi = {
   voice: {
     transcribe: (samples) => ipcRenderer.invoke(IPC.voiceTranscribe, samples),
     status: () => ipcRenderer.invoke(IPC.voiceStatus),
+    remember: (text) => ipcRenderer.invoke(IPC.voiceRemember, text),
     onStatus: (cb) => {
       const listener = (_e: Electron.IpcRendererEvent, s: VoiceStatus) => cb(s)
       ipcRenderer.on(IPC.voiceStatusEvent, listener)

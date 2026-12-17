@@ -138,11 +138,23 @@ mixer (main mix: voce + base) ─► ingresso USB di Windows ─► registrazion
 
 ### Ricerca vocale e dettatura
 
-- In YouTube: pulsante **🎤 Cerca con la voce**, oppure il **tasto del microfono** del telecomando, oppure (ascolto automatico) basta tenere premuto il microfono del telecomando e parlare.
-- «Ti ascolto…» → «Sto capendo…» → «Ho capito: «volare karaoke»» → la ricerca compare nella barra di YouTube.
-- Tasto **🎤 Detta** nella tastiera a schermo: nome della canzone, rinomina, ricerca, nuove cartelle.
-- Riconoscimento **in locale con Whisper** (`whisper-base`, italiano): il modello (~140 MB) si scarica **una volta sola** da internet pochi secondi dopo il primo avvio, poi funziona anche offline, gratis e senza account. Lo stato è in Impostazioni → Voce.
+Funziona come il telecomando di una Smart TV: **si tiene premuto il tasto 🎤 del telecomando, si parla, si lascia il tasto** e parte la ricerca.
+
+- Si parla **nel telecomando**, non nel PC e non nei microfoni del mixer.
+- Tenendo premuto il tasto compare «Ti ascolto…»; lasciandolo «Sto capendo…» → «Ho capito: «vasco rossi albachiara»» → dopo un attimo la ricerca parte da sola. Se ha capito male basta tenere premuto di nuovo il tasto e ripetere.
+- Il pulsante **🎤 Cerca con la voce** sullo schermo apre la stessa finestra: «Tieni premuto il tasto del telecomando e parla».
+- Nella tastiera a schermo (nome della canzone, rinomina, ricerca, nuove cartelle) tenere premuto 🎤 detta il testo.
+- Niente più richieste a vuoto: l'app ascolta solo mentre il tasto è premuto. Il microfono del telecomando a riposo è muto, quindi TV e rumori della stanza non fanno partire niente.
+- L'app riconosce il tasto in due modi, così va bene con qualsiasi telecomando: dal tasto stesso (se il telecomando lo invia) oppure dal microfono del telecomando che "si accende" e "si spegne". La prima volta riconosce da sola qual è il microfono del telecomando e se lo ricorda.
+- Riconoscimento **in locale con Whisper**, in italiano:
+  - **Precisa** (predefinita): `whisper-small`, ~500 MB, capisce bene cantanti e titoli;
+  - **Veloce**: `whisper-base`, ~140 MB.
+  Il modello si scarica **una volta sola** da internet pochi secondi dopo il primo avvio, poi funziona anche offline. A Whisper diamo come suggerimento un elenco di cantanti italiani e le ultime ricerche fatte: così scrive giusti i nomi («Vasco Rossi», non «vasa nossi»). Lo stato è in Impostazioni → Voce.
 - Se il telecomando invia un tasto particolare per il microfono: Impostazioni → Voce → **Imposta tasto** e premilo.
+
+### Video grande
+
+Il pulsante **⛶ Video grande** in alto (o il pulsante schermo intero del player di YouTube con l'air mouse) allarga il video a tutto il riquadro di YouTube: la cornice dell'app, con la barra di registrazione, resta sempre visibile. **Indietro** sul telecomando torna alla pagina normale.
 
 ### Impostazioni nascoste
 
@@ -174,7 +186,7 @@ Ogni dialog intrappola il focus e parte dalla scelta più sicura (es. "Annulla")
    - in *Output* scegli **USB Audio CODEC** (il mixer Alto Live 802);
    - in *Input* scegli **USB Audio CODEC**;
    - nelle proprietà dell'ingresso imposta il formato **2 canali, 48000 Hz** e disattiva i "Miglioramenti audio".
-4. **Avvio automatico.** Dopo l'installazione l'app si avvia da sola a ogni accensione: puoi disattivarlo dalle impostazioni (fase 7).
+4. **Avvio automatico.** Dopo l'installazione l'app si avvia da sola a ogni accensione: puoi disattivarlo dalle impostazioni. L'app toglie anche l'attesa di ~10 secondi che Windows mette prima dei programmi di avvio. Attenzione: dalla **sospensione** Windows non riapre i programmi: il tasto di accensione deve **spegnere** (Pannello di controllo → Opzioni risparmio energia → Specifica comportamento pulsanti di alimentazione → Arresta il sistema).
 5. **Risparmio energetico.** Impostazioni → Sistema → Alimentazione: schermo e sospensione impostati su "Mai" mentre il PC è collegato alla corrente.
 
 ## Fasi di sviluppo
