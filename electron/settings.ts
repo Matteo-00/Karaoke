@@ -20,7 +20,8 @@ export const SETTINGS_DEFAULTS: Settings = {
   voiceKey: '',
   voiceAuto: true,
   voiceModel: 'precisa',
-  voiceOnlineKey: ''
+  voiceOnlineKey: '',
+  voiceMicChecked: false
 }
 
 export const settings = new Store<Settings>({ name: 'impostazioni', defaults: SETTINGS_DEFAULTS })

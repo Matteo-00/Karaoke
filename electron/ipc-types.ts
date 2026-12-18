@@ -46,6 +46,8 @@ export interface StudioSettings {
   voiceModel: VoiceModel
   /** Chiave del servizio online (Groq). Non viene mai mandata all'interfaccia */
   voiceOnlineKey: string
+  /** Uso interno: il microfono imparato è stato ricontrollato */
+  voiceMicChecked: boolean
 }
 
 export type VoiceModel = 'precisa' | 'veloce'

@@ -303,10 +303,14 @@ export class VoiceEngine {
     let best: MicChannel | null = null
     let bestDb = -200
     let bestRaw: Float32Array = new Float32Array(0)
+    // Se il microfono del telecomando ("a tasto") ha parlato, si usa lui:
+    // un microfono sempre acceso potrebbe aver sentito più forte la TV
+    const remotes = this.channels.filter((c) => c.isGated() && c.activeDuringCapture)
+    const pool = remotes.length ? remotes : this.channels
     for (const c of this.channels) {
       const db = c.captureDb()
       const raw = c.finish()
-      if (db > bestDb) {
+      if (pool.includes(c) && db > bestDb) {
         best = c
         bestDb = db
         bestRaw = raw

@@ -232,7 +232,7 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
                 onChange={(v) => save({ voiceModel: v }, 'Preparo la nuova voce…')}
               />
             </Row>
-            <Row label="Senza tasto" hint="Se il telecomando non manda nessun tasto: basta tenere premuto il microfono e parlare">
+            <Row label="Tasto 🎤 del telecomando" hint="Su YouTube, tenendo premuto 🎤 si apre la ricerca vocale (solo col tasto, mai da sola)">
               <Chips
                 options={[
                   { value: true, label: 'Sì' },

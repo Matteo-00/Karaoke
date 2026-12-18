@@ -70,6 +70,8 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
   const [level, setLevel] = useState(-100)
   const [model, setModel] = useState<VoiceStatus>({ state: 'idle' })
   const [attempt, setAttempt] = useState(0)
+  /** Nessun microfono "a tasto" trovato: forse il ricevitore del telecomando non è collegato */
+  const [noRemote, setNoRemote] = useState(false)
   const own = useRef<VoiceEngine | null>(null)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
@@ -131,7 +133,7 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
         return
       }
       // Impariamo qual è il microfono del telecomando, per le prossime volte
-      if (cap.separate && cap.label && cap.db > -45) {
+      if (cap.gated && cap.label) {
         studio.settings.get().then((s) => {
           if (!s.voiceMicLabel) studio.settings.set({ voiceMicLabel: cap.label })
         })
@@ -223,8 +225,8 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
         if (p === 'waiting') {
           // Il microfono del telecomando si è acceso: il tasto è premuto
           if (eng.gatedActiveFor(80)) return startListening('audio')
-          // Microfono sempre acceso (non "a tasto"): parte quando si parla da vicino
-          if (eng.speechNearFor(200)) return startListening('vad')
+          // Si parte SOLO col tasto 🎤 (tasto o microfono del telecomando che si accende)
+          if (now - openedAt > 6000 && !eng.hasGated()) setNoRemote(true)
           if (now - openedAt > WAIT_MS) {
             window.clearInterval(timer)
             onClose()
@@ -314,6 +316,11 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
               Tieni premuto il tasto <Mic className="inline size-[2.2rem] align-[-0.2rem] text-rec" strokeWidth={2.8} /> e parla vicino al telecomando
             </div>
             <div className="t-muted text-[1.6rem] font-bold">Lascialo quando hai finito. {hint}</div>
+            {noRemote && (
+              <div className="text-[1.5rem] font-bold text-amber-300">
+                Non sento il microfono del telecomando: controlla che il ricevitore USB sia collegato
+              </div>
+            )}
             <Button variant="neutral" icon={<X />} autoFocusNav onClick={onClose}>
               Annulla
             </Button>

@@ -354,6 +354,11 @@ function onReady(): void {
   log(`avvio di Studio Karaoke ${app.getVersion()}`)
   registerIpc()
   // Il modello della voce si prepara in sottofondo, dopo l'avvio
+  // La versione 0.2.1/0.2.2 poteva imparare il microfono sbagliato: si riparte
+  if (!settings.get('voiceMicChecked')) {
+    settings.set('voiceMicLabel', '')
+    settings.set('voiceMicChecked', true)
+  }
   setVoiceModelSource(() => settings.get('voiceModel'))
   setOnlineKeySource(() => settings.get('voiceOnlineKey'))
   setTimeout(() => warmUpVoice(log), 8_000)
