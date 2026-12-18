@@ -21,6 +21,8 @@ const TARGET_RATE = 16_000
 const PREROLL_SEC = 0.6
 /** Sotto questo picco il campione è "silenzio digitale" (tasto non premuto) */
 const DIGITAL_SILENCE = 2e-4
+/** Voce vicina al microfono (chi parla tenendo il telecomando in mano) */
+const SPEECH_NEAR_DB = -30
 /** Finestra per capire se un microfono "tace del tutto" quando è a riposo */
 const GATE_WINDOW_MS = 4000
 
@@ -63,6 +65,7 @@ class MicChannel {
   private history: [number, boolean][] = []
   rate = 48_000
   level = -100
+  private lastLoud = 0
   /** Il microfono sta mandando segnale (non silenzio digitale) */
   active = false
   activeSince = 0
@@ -74,6 +77,8 @@ class MicChannel {
   activeDuringCapture = false
   /** Da quando il volume è alto (voce): per i microfoni sempre accesi */
   loudSince = 0
+  /** Da quando qualcuno parla vicino al microfono (volume forte) */
+  speechSince = 0
 
   constructor(readonly device: VoiceDevice) {}
 
@@ -90,6 +95,7 @@ class MicChannel {
       }
     })
     this.ctx = new AudioContext()
+    if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => undefined)
     this.rate = this.ctx.sampleRate
     const src = this.ctx.createMediaStreamSource(this.stream)
     this.proc = this.ctx.createScriptProcessor(2048, 1, 1)
@@ -123,6 +129,9 @@ class MicChannel {
 
     if (this.level > -40) this.loudSince ||= now
     else this.loudSince = 0
+    if (this.level > SPEECH_NEAR_DB) this.speechSince ||= now
+    else if (now - this.lastLoud > 150) this.speechSince = 0
+    if (this.level > SPEECH_NEAR_DB) this.lastLoud = now
     if (this.capture) {
       if (!silentNow) this.activeDuringCapture = true
       this.capture.push(data)
@@ -192,6 +201,8 @@ export interface VoiceCapture {
   label: string
   /** true se quel microfono è "a tasto" (il telecomando) */
   gated: boolean
+  /** true se è un microfono separato dal mixer */
+  separate: boolean
 }
 
 /** Tutti i microfoni da cui può arrivare la voce */
@@ -246,6 +257,19 @@ export class VoiceEngine {
     return this.channels.some((c) => !c.isGated() && c.loudSince > 0 && now - c.loudSince >= ms)
   }
 
+  /**
+   * Un microfono sempre acceso (non "a tasto") sente parlare da vicino da
+   * almeno `ms`: serve con i telecomandi che non mandano nessun tasto e il cui
+   * microfono non tace a riposo. Se si conosce il microfono del telecomando
+   * (`label`), si guarda solo quello.
+   */
+  speechNearFor(ms: number, label?: string): boolean {
+    const now = performance.now()
+    return this.channels.some(
+      (c) => (!label || c.device.label === label) && !c.isGated() && c.speechSince > 0 && now - c.speechSince >= ms
+    )
+  }
+
   /** Qualche microfono "a tasto" sta mandando segnale */
   gatedActive(): boolean {
     return this.channels.some((c) => c.active && c.isGated())
@@ -277,7 +301,13 @@ export class VoiceEngine {
       }
     }
     const samples = normalize(resample(bestRaw, best?.rate ?? 48_000, TARGET_RATE))
-    return { samples, db: bestDb, label: best?.device.label ?? '', gated: !!best?.isGated() }
+    return {
+      samples,
+      db: bestDb,
+      label: best?.device.label ?? '',
+      gated: !!best?.isGated(),
+      separate: !!best?.device.separate
+    }
   }
 
   close(): void {

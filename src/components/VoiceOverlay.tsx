@@ -25,8 +25,14 @@ type Phase = 'waiting' | 'listening' | 'thinking' | 'result' | 'error'
  */
 type Mode = 'key' | 'audio' | 'vad'
 
-/** Come è stato aperto: col tasto già premuto, perché il telecomando ha iniziato a parlare, o da un pulsante */
-export type VoiceStart = 'key' | 'audio' | 'button'
+/**
+ * Come è stato aperto:
+ * - key:    col tasto del microfono già premuto
+ * - audio:  il microfono del telecomando si è acceso (tasto premuto, senza tasto)
+ * - speech: qualcuno ha iniziato a parlare nel microfono del telecomando
+ * - button: dal pulsante sullo schermo
+ */
+export type VoiceStart = 'key' | 'audio' | 'speech' | 'button'
 
 const MAX_LISTEN_MS = 15_000
 const WAIT_MS = 20_000
@@ -125,7 +131,7 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
         return
       }
       // Impariamo qual è il microfono del telecomando, per le prossime volte
-      if (cap.gated && cap.label) {
+      if (cap.separate && cap.label && cap.db > -45) {
         studio.settings.get().then((s) => {
           if (!s.voiceMicLabel) studio.settings.set({ voiceMicLabel: cap.label })
         })
@@ -205,6 +211,7 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
           setMode(m)
         }
       } else if (begin === 'audio') startListening('audio')
+      else if (begin === 'speech') startListening('vad')
       else setPhase('waiting')
 
       timer = window.setInterval(() => {

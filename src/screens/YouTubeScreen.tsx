@@ -81,6 +81,8 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
   busyRef.current = !!save || !!confirm || !!voice
   const voiceRef = useRef(voice)
   voiceRef.current = voice
+  /** Dopo una ricerca vocale, qualche secondo di pausa prima di riascoltare da solo */
+  const voiceQuietUntil = useRef(0)
   /** Canzone in registrazione */
   const recSong = useRef<{ videoId: string | null; title: string }>({ videoId: null, title: '' })
   /** Cosa fare quando il salvataggio è finito */
@@ -272,9 +274,17 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
       if (!alive) return eng.close()
       voiceEngine.current = eng
       if (!s.voiceAuto) return
+      // Microfono del telecomando già conosciuto (imparato alla prima prova)
+      const remote = separate.find((d) => d.label === s.voiceMicLabel)?.label
       timer = window.setInterval(() => {
         if (voiceRef.current || voiceKeyIsDown() || !canVoice()) return
-        if (eng.gatedActiveFor(120)) openVoice('audio')
+        if (performance.now() < voiceQuietUntil.current) return
+        // Telecomando "a tasto": il suo microfono si è appena acceso
+        if (eng.gatedActiveFor(120)) return openVoice('audio')
+        // Telecomando col microfono sempre acceso e nessun tasto: basta
+        // parlarci dentro da vicino. Non mentre suona una canzone, altrimenti
+        // partirebbe da sola con la musica.
+        if (!videoRef.current.playing && eng.speechNearFor(250, remote)) openVoice('speech')
       }, 50)
     })()
     return () => {
@@ -588,8 +598,12 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
           confirmLabel="Cerca"
           engine={voiceEngine.current ?? undefined}
           start={voice.start}
-          onClose={() => setVoice(null)}
+          onClose={() => {
+            voiceQuietUntil.current = performance.now() + 4000
+            setVoice(null)
+          }}
           onResult={(text) => {
+            voiceQuietUntil.current = performance.now() + 4000
             setVoice(null)
             setStatus('ready')
             yt.search(text)
