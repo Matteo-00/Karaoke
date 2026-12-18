@@ -41,6 +41,13 @@ function audioInputs(list: MediaDeviceInfo[]) {
  * Microfoni da ascoltare per la voce: quello scelto nelle impostazioni;
  * altrimenti tutti tranne il mixer; altrimenti il mixer.
  */
+/** Tutti i microfoni del PC (per la prova nelle impostazioni) */
+export async function allInputDevices(mixerHint: string): Promise<VoiceDevice[]> {
+  const inputs = audioInputs(await navigator.mediaDevices.enumerateDevices())
+  const mixer = findMixer(inputs, mixerHint)
+  return inputs.map((d) => ({ deviceId: d.deviceId, label: d.label, separate: d.deviceId !== mixer?.deviceId }))
+}
+
 export async function pickVoiceDevices(voiceLabel: string, mixerHint: string): Promise<VoiceDevice[]> {
   const inputs = audioInputs(await navigator.mediaDevices.enumerateDevices())
   if (!inputs.length) return []
@@ -268,6 +275,11 @@ export class VoiceEngine {
     return this.channels.some(
       (c) => (!label || c.device.label === label) && !c.isGated() && c.speechSince > 0 && now - c.speechSince >= ms
     )
+  }
+
+  /** Stato di ogni microfono (per la schermata di prova nelle impostazioni) */
+  info(): { label: string; level: number; silent: boolean; gated: boolean }[] {
+    return this.channels.map((c) => ({ label: c.device.label, level: c.level, silent: !c.active, gated: c.isGated() }))
   }
 
   /** Qualche microfono "a tasto" sta mandando segnale */

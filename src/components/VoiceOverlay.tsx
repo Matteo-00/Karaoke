@@ -223,8 +223,8 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
         if (p === 'waiting') {
           // Il microfono del telecomando si è acceso: il tasto è premuto
           if (eng.gatedActiveFor(80)) return startListening('audio')
-          // Microfono sempre acceso (non "a tasto"): basta parlare
-          if (now - openedAt > 1600 && (!eng.hasGated() || eng.openMicSpeechFor(300))) return startListening('vad')
+          // Microfono sempre acceso (non "a tasto"): parte quando si parla da vicino
+          if (eng.speechNearFor(200)) return startListening('vad')
           if (now - openedAt > WAIT_MS) {
             window.clearInterval(timer)
             onClose()
@@ -311,7 +311,7 @@ export function VoiceOverlay({ title, hint, confirmLabel, engine: shared, start 
               </span>
             </div>
             <div className="text-[2.3rem] leading-tight font-black">
-              Tieni premuto il tasto <Mic className="inline size-[2.2rem] align-[-0.2rem] text-rec" strokeWidth={2.8} /> del telecomando e parla
+              Tieni premuto il tasto <Mic className="inline size-[2.2rem] align-[-0.2rem] text-rec" strokeWidth={2.8} /> e parla vicino al telecomando
             </div>
             <div className="t-muted text-[1.6rem] font-bold">Lascialo quando hai finito. {hint}</div>
             <Button variant="neutral" icon={<X />} autoFocusNav onClick={onClose}>

@@ -24,6 +24,7 @@ import { Dialog } from '../components/Dialog'
 import { OnScreenKeyboard } from '../components/OnScreenKeyboard'
 import { VoiceOverlay } from '../components/VoiceOverlay'
 import { setCustomVoiceKey } from '../lib/voiceKeys'
+import { MicCheck } from '../components/MicCheck'
 import { VuMeter } from '../components/VuMeter'
 import { useToast } from '../components/Toast'
 import { useBackHandler } from '../navigation/RemoteKeys'
@@ -54,7 +55,7 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
   const [s, setS] = useState<FullSettings | null>(null)
   const [logs, setLogs] = useState<string[]>([])
   const [lastKey, setLastKey] = useState<{ key: string; code: string; keyCode: number } | null>(null)
-  const [modal, setModal] = useState<null | 'name' | 'restart' | 'voiceTest'>(null)
+  const [modal, setModal] = useState<null | 'name' | 'restart' | 'voiceTest' | 'micCheck'>(null)
   /** In attesa del tasto del microfono da imparare */
   const [learning, setLearning] = useState(false)
   const [voiceState, setVoiceState] = useState<VoiceStatus>({ state: 'idle' })
@@ -242,9 +243,14 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
               />
             </Row>
             <Row label="Prova">
-              <Button size="md" variant="danger" icon={<Mic />} onClick={() => setModal('voiceTest')}>
-                Prova la voce
-              </Button>
+              <div className="flex flex-wrap gap-3">
+                <Button size="md" variant="danger" icon={<Mic />} onClick={() => setModal('voiceTest')}>
+                  Prova la voce
+                </Button>
+                <Button size="md" variant="neutral" onClick={() => setModal('micCheck')}>
+                  Controlla i microfoni
+                </Button>
+              </div>
             </Row>
           </Section>
 
@@ -397,6 +403,26 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
               save({ appName: draft })
             }}
           />
+        </Dialog>
+      )}
+      {modal === 'micCheck' && (
+        <Dialog
+          title="Microfoni del PC"
+          icon={<Mic className="t-accent-ink" />}
+          width="xl"
+          onClose={() => setModal(null)}
+          actions={
+            <Button variant="neutral" autoFocusNav onClick={() => setModal(null)}>
+              Chiudi
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            <div className="t-muted text-[1.4rem] font-bold">
+              Guarda la riga del telecomando: senza premere niente, poi tenendo premuto 🎤 in silenzio, poi parlando.
+            </div>
+            <MicCheck />
+          </div>
         </Dialog>
       )}
       {modal === 'voiceTest' && (
