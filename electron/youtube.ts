@@ -58,8 +58,6 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
   let loaded = false
   /** Il video di YouTube è a tutto riquadro (dentro la cornice dell'app) */
   let videoFullscreen = false
-  /** Il tasto del microfono è giù (per non ripetere l'evento con l'autorepeat) */
-  let voiceDown = false
 
   const sendToUi = (ev: YtEvent) => {
     const win = opts.window()
@@ -119,7 +117,6 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
       if (input.type === 'keyUp') {
         if (isVoice) {
           event.preventDefault()
-          voiceDown = false
           sendToUi({ type: 'key', key: 'voiceUp' })
         }
         return
@@ -132,8 +129,9 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
         else sendToUi({ type: 'key', key: 'back' })
       } else if (isVoice) {
         event.preventDefault()
-        if (input.isAutoRepeat || voiceDown) return
-        voiceDown = true
+        // Niente blocchi "tasto ancora giù": il keyup può arrivare alla
+        // finestra dell'app invece che qui (YouTube si nasconde mentre si parla)
+        if (input.isAutoRepeat) return
         sendToUi({ type: 'key', key: 'voice' })
       } else if (input.key === 'MediaStop') {
         event.preventDefault()

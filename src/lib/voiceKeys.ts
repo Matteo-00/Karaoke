@@ -23,10 +23,18 @@ export function isVoiceKey(e: { key: string; code: string }): boolean {
 type Dir = 'down' | 'up'
 const listeners = new Set<(dir: Dir) => void>()
 let down = false
+let lastDown = 0
 
 /** Annuncia che il tasto del microfono è stato premuto o lasciato */
 export function emitVoiceKey(dir: Dir): void {
-  if (dir === 'down' && down) return // autorepeat
+  const now = performance.now()
+  if (dir === 'down') {
+    // Ripetizioni del tasto tenuto premuto: arrivano fitte, si ignorano.
+    // Se invece il "lasciato" si è perso, la pressione successiva vale lo stesso.
+    const repeat = down && now - lastDown < 1000
+    lastDown = now
+    if (repeat) return
+  }
   down = dir === 'down'
   for (const l of [...listeners]) l(dir)
 }
