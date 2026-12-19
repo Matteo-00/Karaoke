@@ -266,13 +266,18 @@ function registerIpc(): void {
       return { ok: false, message: 'Spegnimento disponibile solo su Windows' }
     }
     return new Promise<{ ok: boolean; message?: string }>((resolve) => {
-      execFile('shutdown', ['/s', '/t', '0'], { windowsHide: true }, (err) => {
-        if (err) {
-          log('errore spegnimento:', err.message)
-          resolve({ ok: false, message: err.message })
-        } else {
-          resolve({ ok: true })
-        }
+      // /hybrid = come il tasto di accensione (avvio rapido di Windows): così il
+      // ricevitore del telecomando resta alimentato e può riaccendere il PC
+      execFile('shutdown', ['/s', '/hybrid', '/t', '0'], { windowsHide: true }, (err) => {
+        if (!err) return resolve({ ok: true })
+        // Avvio rapido disattivato: spegnimento normale
+        log('spegnimento rapido non disponibile, spengo normalmente:', err.message)
+        execFile('shutdown', ['/s', '/t', '0'], { windowsHide: true }, (err2) => {
+          if (err2) {
+            log('errore spegnimento:', err2.message)
+            resolve({ ok: false, message: err2.message })
+          } else resolve({ ok: true })
+        })
       })
     })
   })
