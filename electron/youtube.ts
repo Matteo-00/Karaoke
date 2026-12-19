@@ -8,6 +8,7 @@
  */
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import { IPC, type ViewBounds, type YtCommand, type YtEvent } from './ipc-types'
+import { YOUTUBE_POINTER_CSS } from './cursor'
 
 interface Options {
   window: () => BrowserWindow | null
@@ -96,6 +97,11 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
 
     // Zoom per la TV (va riapplicato a ogni caricamento)
     wc.on('dom-ready', () => wc.setZoomFactor(opts.zoom()))
+
+    // Puntatore grande (punto rosso) anche dentro YouTube, a ogni pagina
+    wc.on('dom-ready', () => {
+      wc.insertCSS(YOUTUBE_POINTER_CSS).catch(() => undefined)
+    })
 
     // Video a tutto riquadro: la vista resta dov'è (la cornice dell'app non
     // sparisce) e la finestra dell'app resta comunque a schermo intero

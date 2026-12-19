@@ -16,6 +16,7 @@ import { studio } from './lib/api'
 import { DAY_NIGHT, LIGHT_THEMES, THEMES, type StudioSettings, type TempRecording, type ThemeId } from '../electron/ipc-types'
 import { cleanSongTitle, defaultRecordingName, duration } from './lib/text'
 import { installVoiceKeyListener, setCustomVoiceKey } from './lib/voiceKeys'
+import { POINTER_CSS } from '../electron/cursor'
 
 /** Tema iniziale; in anteprima si può forzare con ?tema=nome */
 function forcedTheme(): ThemeId | null {
@@ -40,6 +41,10 @@ export default function App() {
   const { mixerConnected, outputIsMixer } = useAudioDevices()
 
   useEffect(() => {
+    // Puntatore grande (punto rosso) per l'air mouse del telecomando
+    const style = document.createElement('style')
+    style.textContent = POINTER_CSS
+    document.head.appendChild(style)
     // Tasto del microfono del telecomando, ovunque nell'app
     installVoiceKeyListener()
     studio.settings.get().then((st) => setCustomVoiceKey(st.voiceKey))
