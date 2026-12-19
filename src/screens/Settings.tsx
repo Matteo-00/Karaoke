@@ -80,7 +80,9 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       setLastKey({ key: e.key, code: e.code, keyCode: e.keyCode })
-      if (learning && !['Escape', 'BrowserBack', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      // OK/Invio, frecce e Indietro servono a muoversi: non possono diventare il tasto della voce
+      const NAV = ['Escape', 'BrowserBack', 'GoBack', 'Backspace', 'Enter', 'NumpadEnter', ' ', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+      if (learning && !NAV.includes(e.key)) {
         e.preventDefault()
         e.stopPropagation()
         setLearning(false)
@@ -183,11 +185,7 @@ export function Settings({ onHome, onChanged }: { onHome: () => void; onChanged:
                 <Button size="md" variant={learning ? 'accent' : 'neutral'} icon={<Keyboard />} onClick={() => setLearning(true)}>
                   {learning ? 'Premi ora il tasto del microfono…' : 'Imposta tasto'}
                 </Button>
-                {s.voiceKey && !learning && (
-                  <Button size="md" variant="ghost" onClick={() => save({ voiceKey: '' })}>
-                    Standard
-                  </Button>
-                )}
+
               </div>
             </Row>
             <Row
