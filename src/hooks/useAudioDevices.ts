@@ -18,9 +18,16 @@ export interface AudioDevicesState {
 
 /** Il primo ingresso il cui nome contiene "USB Audio CODEC" o "USB Audio" */
 export function findMixer(inputs: MediaDeviceInfo[], hint?: string): MediaDeviceInfo | undefined {
-  const hints = hint ? [hint.toLowerCase(), ...MIXER_HINTS] : MIXER_HINTS
+  const custom = hint?.trim().toLowerCase()
+  // Il vecchio valore predefinito "USB Audio" prendeva anche la presa cuffie del mini PC ("USB Audio and HID")
+  const hints = custom && custom !== 'usb audio' ? [custom, ...MIXER_HINTS] : MIXER_HINTS
   for (const h of hints) {
-    const found = inputs.find((d) => d.label.toLowerCase().includes(h))
+    const found = inputs.find((d) => {
+      const label = d.label.toLowerCase()
+      if (!label.includes(h)) return false
+      // "USB Audio and HID" è la presa cuffie/microfono del mini PC, non il mixer
+      return h.includes('and hid') || !label.includes('and hid')
+    })
     if (found) return found
   }
   return undefined

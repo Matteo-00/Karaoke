@@ -86,7 +86,7 @@ const browserMock: StudioApi = {
   settings: {
     async get() {
       return {
-        appName: 'Studio Karaoke', autoStart: true, mixerLabelHint: 'USB Audio', voiceMicLabel: '', theme: 'ardesia',
+        appName: 'Studio Karaoke', autoStart: true, mixerLabelHint: 'USB Audio CODEC', voiceMicLabel: '', theme: 'ardesia',
         youtubeUrl: 'https://www.youtube.com', youtubeZoom: 1.35, countdownSeconds: 5, beep: false, dataRoot: '',
         mp3Bitrate: 192, trashDays: 14, voiceKey: '', voiceAuto: true, voiceModel: 'precisa' as const, voiceOnlineKey: '', voiceMicChecked: true, voiceOnlineConfigured: false, version: '0.1.0', dataRootResolved: 'Documenti/Studio Karaoke'
       }

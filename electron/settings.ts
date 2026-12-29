@@ -7,7 +7,7 @@ export type Settings = StudioSettings
 export const SETTINGS_DEFAULTS: Settings = {
   appName: 'Studio Karaoke',
   autoStart: true,
-  mixerLabelHint: 'USB Audio',
+  mixerLabelHint: 'USB Audio CODEC',
   voiceMicLabel: '',
   theme: 'ardesia',
   youtubeUrl: 'https://www.youtube.com',
