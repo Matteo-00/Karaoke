@@ -39,23 +39,23 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
   const st = STATUS[status]
   const recordingNow = status === 'recording' || status === 'paused'
   return (
-    <footer className="t-header flex h-[7rem] shrink-0 items-center gap-6 border-t-2 px-[1.5rem]">
+    <footer className="t-header flex h-[7rem] shrink-0 items-center gap-4 border-t-2 px-[1.2rem]">
       {/* Stato */}
-      <div className={`flex min-w-[16.5rem] items-center gap-4 text-[1.8rem] font-black ${st.text}`}>
+      <div className={`flex min-w-[11.5rem] items-center gap-3 text-[1.7rem] font-black ${st.text}`}>
         <span className={`size-[1.6rem] shrink-0 rounded-full ${st.dot} ${st.pulse ? 'anim-rec' : ''}`} />
         {st.label}
       </div>
 
       {/* Tempo registrato */}
       <div
-        className={`min-w-[8.5rem] text-[2.6rem] font-black tabular-nums ${recordingNow ? '' : 't-muted'}`}
+        className={`min-w-[7.5rem] text-[2.4rem] font-black tabular-nums ${recordingNow ? '' : 't-muted'}`}
         style={{ fontVariantNumeric: 'tabular-nums' }}
       >
         {mmss(seconds)}
       </div>
 
       {/* Livello del microfono (sempre visibile) */}
-      <div className="flex w-[13rem] shrink-0 flex-col gap-1">
+      <div className="flex w-[11.5rem] shrink-0 flex-col gap-1">
         <VuMeter analyser={analyser} />
         <span className={`flex items-center gap-1 truncate text-[1.05rem] font-bold ${input.ok && input.isMixer ? 't-muted' : 'text-[#e8a100]'}`}>
           {!input.ok ? (
@@ -81,7 +81,7 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
           disabled={!canPitch || pitch <= -6}
           onClick={() => onPitch(-1)}
           aria-label="Abbassa il tono"
-          className="t-btn-neutral flex size-[4.8rem] items-center justify-center rounded-[1.3rem] border-2 disabled:opacity-40"
+          className="t-btn-neutral flex size-[4.4rem] items-center justify-center rounded-[1.2rem] border-2 disabled:opacity-40"
         >
           <Minus className="size-[2.2rem]" strokeWidth={3} />
         </button>
@@ -92,7 +92,7 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
           disabled={!canPitch || pitch === 0}
           onClick={() => onPitch(0)}
           title="Torna al tono originale"
-          className={`flex h-[4.8rem] min-w-[9.5rem] flex-col items-center justify-center rounded-[1.3rem] border-2 leading-none ${
+          className={`flex h-[4.4rem] min-w-[7.6rem] flex-col items-center justify-center rounded-[1.3rem] border-2 leading-none ${
             pitch === 0 ? 't-btn-neutral' : 'border-transparent bg-[#7c5cff] text-white'
           } disabled:opacity-100`}
         >
@@ -106,7 +106,7 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
           disabled={!canPitch || pitch >= 6}
           onClick={() => onPitch(1)}
           aria-label="Alza il tono"
-          className="t-btn-neutral flex size-[4.8rem] items-center justify-center rounded-[1.3rem] border-2 disabled:opacity-40"
+          className="t-btn-neutral flex size-[4.4rem] items-center justify-center rounded-[1.2rem] border-2 disabled:opacity-40"
         >
           <Plus className="size-[2.2rem]" strokeWidth={3} />
         </button>
@@ -126,7 +126,7 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
           data-nav-compact=""
           disabled={!canRecord}
           onClick={onRecord}
-          className="t-btn-danger flex h-[4.8rem] items-center gap-3 rounded-[1.3rem] border-2 px-7 text-[1.7rem] font-black"
+          className="t-btn-danger flex h-[4.8rem] items-center gap-3 rounded-[1.3rem] border-2 px-5 text-[1.6rem] font-black"
         >
           <Circle className="size-[1.7rem] fill-current" />
           Registra
@@ -138,7 +138,7 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
         data-nav-compact=""
         disabled={!recordingNow}
         onClick={onStop}
-        className={`flex h-[4.8rem] items-center gap-3 rounded-[1.3rem] border-2 px-7 text-[1.7rem] font-black ${
+        className={`flex h-[4.8rem] items-center gap-3 rounded-[1.3rem] border-2 px-5 text-[1.6rem] font-black ${
           recordingNow ? 'border-transparent bg-rec text-white' : 't-btn-neutral'
         }`}
       >

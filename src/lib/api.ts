@@ -130,8 +130,13 @@ const browserMock: StudioApi = {
     },
     async search() {},
     async setPitch() {},
-    onEvent() {
-      return () => {}
+    onEvent(cb) {
+      // Anteprima nel browser: window.__ytEmit({...}) simula gli eventi di YouTube
+      const w = window as unknown as { __ytEmit?: (e: Parameters<typeof cb>[0]) => void }
+      w.__ytEmit = cb
+      return () => {
+        if (w.__ytEmit === cb) delete w.__ytEmit
+      }
     }
   },
   async getRecordingCount() {
