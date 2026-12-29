@@ -261,6 +261,14 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
     v.webContents.loadURL(`${base.origin}/results?search_query=${encodeURIComponent(text.trim())}`)
   })
 
+  ipcMain.handle(IPC.ytOpenVideo, (_e, videoId: string) => {
+    if (typeof videoId !== 'string' || !/^[\w-]{6,20}$/.test(videoId)) return
+    const v = ensureView()
+    const base = new URL(opts.url())
+    loaded = true
+    v.webContents.loadURL(`${base.origin}/watch?v=${videoId}`)
+  })
+
   ipcMain.handle(IPC.ytGoBack, () => {
     const history = view?.webContents.navigationHistory
     if (history?.canGoBack()) {

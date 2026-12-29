@@ -153,6 +153,15 @@ Funziona come il telecomando di una Smart TV: **si tiene premuto il tasto 🎤 d
   Il modello si scarica **una volta sola** da internet pochi secondi dopo il primo avvio, poi funziona anche offline. A Whisper diamo come suggerimento un elenco di cantanti italiani e le ultime ricerche fatte: così scrive giusti i nomi («Vasco Rossi», non «vasa nossi»). Lo stato è in Impostazioni → Voce.
 - Se il telecomando invia un tasto particolare per il microfono: Impostazioni → Voce → **Imposta tasto** e premilo.
 
+### Canzoni cantate
+
+Terzo riquadro della Home: lo **storico** di tutto quello che il babbo ha cantato su YouTube.
+
+- In cima l'ultima cantata; ogni canzone compare **una volta sola** (se la ricanta torna in cima e il conteggio sale: «cantata 8 volte»).
+- Conta come cantata dopo **30 secondi** di ascolto (pubblicità escluse) o se la si registra.
+- **OK** su una canzone = si apre subito su YouTube, già con la **tonalità** usata l'ultima volta (badge viola «TONO −2»).
+- Il cestino accanto la toglie dalla lista (con conferma); su YouTube resta.
+
 ### Tonalità della base
 
 Come in vanBasco: la base di YouTube si può **alzare o abbassare di tono** (mezzi toni, da −6 a +6) senza cambiarne la velocità, mentre la canzone suona.

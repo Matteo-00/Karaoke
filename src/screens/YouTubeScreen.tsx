@@ -17,6 +17,7 @@ import { useRecorder } from '../hooks/useRecorder'
 import { VoiceOverlay, type VoiceStart } from '../components/VoiceOverlay'
 import { VoiceEngine, pickVoiceDevices } from '../lib/voice'
 import { emitVoiceKey, onVoiceKey, voiceKeyIsDown } from '../lib/voiceKeys'
+import { markSung, updateSungTitle } from '../lib/songHistory'
 
 interface VideoState {
   videoId: string | null
@@ -40,6 +41,8 @@ interface Props {
   beep?: boolean
   /** Registra la funzione che l'app chiama prima di lasciare la schermata (tasto Home) */
   setLeaveGuard: (guard: (() => boolean) | null) => void
+  /** Apri subito questo video (da «Canzoni cantate») */
+  startVideoId?: string | null
 }
 
 /**
@@ -50,7 +53,7 @@ interface Props {
  * 5-4-3-2-1-VAI! (la registrazione parte ~200 ms prima del video) →
  * fine canzone o STOP → nome → cartella → MP3 salvato.
  */
-export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeaveGuard }: Props) {
+export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeaveGuard, startVideoId }: Props) {
   const yt = studio.youtube
   const toast = useToast()
   const areaRef = useRef<HTMLDivElement>(null)
@@ -351,6 +354,34 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [changePitch])
+
+  // ------------------------------------------------ canzoni cantate
+  // Dopo 30 secondi di ascolto (senza pubblicità) la canzone va nello storico,
+  // una volta per ogni volta che la si apre
+  useEffect(() => {
+    if (startVideoId) yt.openVideo(startVideoId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const listened = useRef<{ id: string | null; secs: number; done: boolean }>({ id: null, secs: 0, done: false })
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const v = videoRef.current
+      const l = listened.current
+      if (!v.videoId) return
+      if (l.id !== v.videoId) listened.current = { id: v.videoId, secs: 0, done: false }
+      const cur = listened.current
+      if (cur.done || !v.playing || v.ad) return
+      cur.secs++
+      if (cur.secs >= 30 || statusRef.current === 'recording') {
+        cur.done = true
+        markSung(v.videoId, v.title)
+      }
+    }, 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  useEffect(() => {
+    if (video.videoId && video.title) updateSungTitle(video.videoId, video.title)
+  }, [video.videoId, video.title])
 
   const handlers = useRef({ goBack, leave, finishRecording, recorder, openVoice, changePitch })
   handlers.current = { goBack, leave, finishRecording, recorder, openVoice, changePitch }

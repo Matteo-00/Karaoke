@@ -117,6 +117,8 @@ export interface YouTubeApi {
   search(text: string): Promise<void>
   /** Tonalità della base in mezzi toni (0 = originale, da -6 a +6) */
   setPitch(semitones: number): Promise<void>
+  /** Apre direttamente un video di YouTube */
+  openVideo(videoId: string): Promise<void>
   /** Registra un ascoltatore degli eventi; restituisce la funzione per rimuoverlo */
   onEvent(cb: (e: YtEvent) => void): () => void
 }
@@ -206,6 +208,7 @@ export const IPC = {
   voiceClearKey: 'voice:clear-key',
   voiceStatusEvent: 'voice:status-event',
   ytSearch: 'yt:search',
+  ytOpenVideo: 'yt:open-video',
   /** UI → processo principale: nuova tonalità */
   ytSetPitch: 'yt:set-pitch',
   /** processo principale → pagina di YouTube: nuova tonalità */

@@ -33,13 +33,28 @@ const NOISE = /\b(karaoke|base(?: musicale)?|con testo|testo|lyrics?|instrumenta
  * "Volare (Nel blu dipinto di blu) – Karaoke con testo" → "Volare (Nel blu dipinto di blu)"
  */
 export function cleanSongTitle(videoTitle: string): string {
+  const NOISE_G = new RegExp(NOISE.source, 'gi')
+  /** Toglie le parole "rumore"; vuoto se non resta niente di utile */
+  const strip = (x: string) =>
+    x
+      .replace(NOISE_G, ' ')
+      .replace(/\b(con|e|in|versione|version)\b(?=\s*$)/gi, ' ')
+      .replace(/[\s,.;:!-]+$/g, '')
+      .replace(/^[\s,.;:!-]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
   let t = videoTitle
-  // Parentesi che contengono solo "rumore" (karaoke, base, testo…)
-  t = t.replace(/[([{【]([^)\]}】]*)[)\]}】]/g, (m, inner: string) => (NOISE.test(inner) ? ' ' : m))
-  // Parti separate da " - " / " – " / " | " che sono solo "rumore"
+  // Parentesi: via le parole "rumore" (karaoke, base, testo…), e la parentesi se resta vuota
+  t = t.replace(/[([{【]([^)\]}】]*)[)\]}】]/g, (m, inner: string) => {
+    if (!NOISE.test(inner)) return m
+    const rest = strip(inner)
+    return rest ? m.replace(inner, rest) : ' '
+  })
+  // Parti separate da " - " / " – " / " | ": via le parole "rumore", e la parte se resta vuota
   t = t
     .split(/\s[-–—|]\s/)
-    .filter((part, i) => i === 0 || !NOISE.test(part))
+    .map((part) => (NOISE.test(part) ? strip(part) : part.trim()))
+    .filter(Boolean)
     .join(' – ')
   t = t.replace(/\s+/g, ' ').trim()
   return t || videoTitle.trim()

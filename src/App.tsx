@@ -16,6 +16,8 @@ import { studio } from './lib/api'
 import { DAY_NIGHT, LIGHT_THEMES, THEMES, type StudioSettings, type TempRecording, type ThemeId } from '../electron/ipc-types'
 import { cleanSongTitle, defaultRecordingName, duration } from './lib/text'
 import { installVoiceKeyListener, setCustomVoiceKey } from './lib/voiceKeys'
+import { sungCount } from './lib/songHistory'
+import { SongsScreen } from './screens/SongsScreen'
 import { POINTER_CSS } from '../electron/cursor'
 
 /** Tema iniziale; in anteprima si può forzare con ?tema=nome */
@@ -24,16 +26,18 @@ function forcedTheme(): ThemeId | null {
   return forced && THEMES.includes(forced) ? forced : null
 }
 
-export type Screen = 'home' | 'youtube' | 'recordings' | 'settings'
+export type Screen = 'home' | 'youtube' | 'recordings' | 'settings' | 'songs'
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>(() => {
     // Anteprima nel browser: ?schermata=youtube
     const s = new URLSearchParams(location.search).get('schermata')
-    return s === 'youtube' || s === 'recordings' || s === 'settings' ? s : 'home'
+    return s === 'youtube' || s === 'recordings' || s === 'settings' || s === 'songs' ? s : 'home'
   })
   const [appName, setAppName] = useState('Studio Karaoke')
   const [recordingCount, setRecordingCount] = useState(0)
+  /** Canzone da aprire subito su YouTube (scelta da «Canzoni cantate») */
+  const [startVideo, setStartVideo] = useState<string | null>(null)
   const [countdownSeconds, setCountdownSeconds] = useState(5)
   const [beep, setBeep] = useState(false)
   const [trashDays, setTrashDays] = useState(14)
@@ -129,14 +133,34 @@ export default function App() {
             mixerConnected={mixerConnected}
             outputIsMixer={outputIsMixer}
             onLogoLongPress={openSettings}
-            onOpenYouTube={() => setScreen('youtube')}
+            onOpenYouTube={() => {
+              setStartVideo(null)
+              setScreen('youtube')
+            }}
             onOpenRecordings={() => setScreen('recordings')}
+            onOpenSongs={() => setScreen('songs')}
+            sungCount={sungCount()}
             isLight={LIGHT_THEMES.includes(theme)}
             onToggleDayNight={partner ? toggleDayNight : undefined}
           />
         )}
         {screen === 'youtube' && (
-          <YouTubeScreen onHome={forceHome} countdownSeconds={countdownSeconds} beep={beep} setLeaveGuard={setLeaveGuard} />
+          <YouTubeScreen
+            onHome={forceHome}
+            countdownSeconds={countdownSeconds}
+            beep={beep}
+            setLeaveGuard={setLeaveGuard}
+            startVideoId={startVideo}
+          />
+        )}
+        {screen === 'songs' && (
+          <SongsScreen
+            onHome={forceHome}
+            onOpenSong={(id) => {
+              setStartVideo(id)
+              setScreen('youtube')
+            }}
+          />
         )}
         {screen === 'recordings' && <Recordings onHome={forceHome} onOpenYouTube={() => setScreen('youtube')} trashDays={trashDays} />}
         {screen === 'settings' && <Settings onHome={forceHome} onChanged={applySettings} />}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Disc3, Mic, Play } from 'lucide-react'
+import { Disc3, History, Mic, Play } from 'lucide-react'
 import { AppLogo } from '../components/AppLogo'
 import { Clock } from '../components/Clock'
 import { ExitButton } from '../components/ExitButton'
@@ -15,6 +15,9 @@ interface Props {
   onLogoLongPress?: () => void
   onOpenYouTube: () => void
   onOpenRecordings: () => void
+  onOpenSongs: () => void
+  /** Quante canzoni ci sono nello storico */
+  sungCount: number
   /** Pulsante Giorno/Notte: assente se il tema non ha la coppia */
   isLight: boolean
   onToggleDayNight?: () => void
@@ -29,6 +32,8 @@ export function Home({
   onLogoLongPress,
   onOpenYouTube,
   onOpenRecordings,
+  onOpenSongs,
+  sungCount,
   isLight,
   onToggleDayNight
 }: Props) {
@@ -52,7 +57,7 @@ export function Home({
       </header>
 
       {/* Centro: i due riquadri */}
-      <main className="flex flex-1 items-center justify-center gap-[3.5rem]">
+      <main className="flex flex-1 items-center justify-center gap-[2.5rem]">
         <HomeCard
           autoFocus
           onClick={onOpenYouTube}
@@ -75,6 +80,13 @@ export function Home({
           title="Le mie registrazioni"
           subtitle={countText}
         />
+        <HomeCard
+          onClick={onOpenSongs}
+          tone="t-card3"
+          icon={<History className="size-[6rem]" strokeWidth={2} />}
+          title="Canzoni cantate"
+          subtitle={sungCount === 0 ? 'Le canzoni che hai cantato' : sungCount === 1 ? '1 canzone da ricantare' : `${sungCount} canzoni da ricantare`}
+        />
       </main>
 
       <footer className="flex min-h-[5rem] items-center justify-center">
@@ -95,7 +107,7 @@ function HomeCard({
   icon: ReactNode
   title: string
   subtitle: string
-  /** Classe del tema: t-card1 o t-card2 */
+  /** Classe del tema: t-card1, t-card2 o t-card3 */
   tone: string
   autoFocus?: boolean
   onClick: () => void
@@ -106,7 +118,7 @@ function HomeCard({
       data-nav=""
       data-autofocus={autoFocus ? '' : undefined}
       onClick={onClick}
-      className={`group relative flex h-[26rem] w-[33rem] flex-col items-center justify-center gap-7 overflow-hidden rounded-[2.5rem] border-[0.2rem] ${tone}`}
+      className={`group relative flex h-[25rem] w-[25.5rem] flex-col items-center justify-center gap-6 overflow-hidden rounded-[2.5rem] border-[0.2rem] px-4 ${tone}`}
     >
       {/* Riflesso lucido in alto */}
       <span className="t-gloss pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
@@ -115,8 +127,8 @@ function HomeCard({
         {icon}
       </span>
       <span className="relative flex flex-col items-center gap-2">
-        <span className="text-[2.9rem] leading-none font-black">{title}</span>
-        <span className="text-[1.6rem] font-bold opacity-85">{subtitle}</span>
+        <span className="text-center text-[2.4rem] leading-none font-black">{title}</span>
+        <span className="text-center text-[1.45rem] font-bold opacity-85">{subtitle}</span>
       </span>
     </button>
   )
