@@ -1,4 +1,4 @@
-import { Cable, Circle, Square, TriangleAlert } from 'lucide-react'
+import { Cable, Circle, Minus, Plus, Square, TriangleAlert } from 'lucide-react'
 import { VuMeter } from './VuMeter'
 
 export type RecStatus = 'ready' | 'countdown' | 'listening' | 'recording' | 'paused' | 'saving'
@@ -27,10 +27,15 @@ interface Props {
   analyser: AnalyserNode | null
   /** Stato dell'ingresso: mixer ok, altro microfono, niente */
   input: { ok: boolean; isMixer: boolean; label: string }
+  /** Tonalità della base (mezzi toni, 0 = originale) */
+  pitch: number
+  canPitch: boolean
+  /** +1 / -1 = sali / scendi di mezzo tono, 0 = torna all'originale */
+  onPitch: (delta: number) => void
 }
 
 /** Barra inferiore "Registrazione": stato, tempo, canzone, Registra e STOP */
-export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, onStop, analyser, input }: Props) {
+export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, onStop, analyser, input, pitch, canPitch, onPitch }: Props) {
   const st = STATUS[status]
   const recordingNow = status === 'recording' || status === 'paused'
   return (
@@ -65,6 +70,46 @@ export function RecordingBar({ status, seconds, songTitle, canRecord, onRecord, 
             </>
           )}
         </span>
+      </div>
+
+      {/* Tonalità della base: − / valore (= torna originale) / + */}
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          data-nav=""
+          data-nav-compact=""
+          disabled={!canPitch || pitch <= -6}
+          onClick={() => onPitch(-1)}
+          aria-label="Abbassa il tono"
+          className="t-btn-neutral flex size-[4.8rem] items-center justify-center rounded-[1.3rem] border-2 disabled:opacity-40"
+        >
+          <Minus className="size-[2.2rem]" strokeWidth={3} />
+        </button>
+        <button
+          type="button"
+          data-nav=""
+          data-nav-compact=""
+          disabled={!canPitch || pitch === 0}
+          onClick={() => onPitch(0)}
+          title="Torna al tono originale"
+          className={`flex h-[4.8rem] min-w-[9.5rem] flex-col items-center justify-center rounded-[1.3rem] border-2 leading-none ${
+            pitch === 0 ? 't-btn-neutral' : 'border-transparent bg-[#7c5cff] text-white'
+          } disabled:opacity-100`}
+        >
+          <span className="text-[1.05rem] font-bold opacity-80">TONO</span>
+          <span className="text-[2rem] font-black tabular-nums">{pitch === 0 ? 'orig.' : `${pitch > 0 ? '+' : ''}${pitch}`}</span>
+        </button>
+        <button
+          type="button"
+          data-nav=""
+          data-nav-compact=""
+          disabled={!canPitch || pitch >= 6}
+          onClick={() => onPitch(1)}
+          aria-label="Alza il tono"
+          className="t-btn-neutral flex size-[4.8rem] items-center justify-center rounded-[1.3rem] border-2 disabled:opacity-40"
+        >
+          <Plus className="size-[2.2rem]" strokeWidth={3} />
+        </button>
       </div>
 
       {/* Canzone */}

@@ -129,6 +129,7 @@ const browserMock: StudioApi = {
       return false
     },
     async search() {},
+    async setPitch() {},
     onEvent() {
       return () => {}
     }

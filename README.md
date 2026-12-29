@@ -153,6 +153,18 @@ Funziona come il telecomando di una Smart TV: **si tiene premuto il tasto 🎤 d
   Il modello si scarica **una volta sola** da internet pochi secondi dopo il primo avvio, poi funziona anche offline. A Whisper diamo come suggerimento un elenco di cantanti italiani e le ultime ricerche fatte: così scrive giusti i nomi («Vasco Rossi», non «vasa nossi»). Lo stato è in Impostazioni → Voce.
 - Se il telecomando invia un tasto particolare per il microfono: Impostazioni → Voce → **Imposta tasto** e premilo.
 
+### Tonalità della base
+
+Come in vanBasco: la base di YouTube si può **alzare o abbassare di tono** (mezzi toni, da −6 a +6) senza cambiarne la velocità, mentre la canzone suona.
+
+- Nella barra in basso: **−**, **TONO** (premuto torna all'originale) e **+**.
+- Dal telecomando: **PAGE ▲ / PAGE ▼** con un video aperto.
+- A ogni cambio compare sul video una scritta grande («🎵 Tono +2 ▲») con la scala da −6 a +6.
+- L'app si ricorda la tonalità **di ogni canzone**: riaprendola riparte già regolata.
+- Il suono del video passa dal PC prima di andare al mixer: il cambio di tono lo fa l'app (Rubber Band Library, la stessa usata nei programmi di musica professionali), il mixer riceve la base già trasposta e la registrazione la salva così. A tono «orig.» l'audio non viene toccato.
+- Entro ±3–4 mezzi toni il risultato è pulito; oltre la base suona un po' "metallica". Le manopole del mixer (bassi, medi, alti, effetti) restano da usare come sempre: il PC non le vede.
+- Se compare «togli Volume stabile»: nel player di YouTube ⚙ → **Volume stabile** → disattivato.
+
 ### Video grande
 
 Il pulsante **⛶ Video grande** in alto (o il pulsante schermo intero del player di YouTube con l'air mouse) allarga il video a tutto il riquadro di YouTube: la cornice dell'app, con la barra di registrazione, resta sempre visibile. **Indietro** sul telecomando torna alla pagina normale.

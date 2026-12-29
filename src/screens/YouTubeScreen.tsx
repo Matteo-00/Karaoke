@@ -293,8 +293,67 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
   }, [])
 
   // ------------------------------------------------ eventi da YouTube
-  const handlers = useRef({ goBack, leave, finishRecording, recorder, openVoice })
-  handlers.current = { goBack, leave, finishRecording, recorder, openVoice }
+  // ------------------------------------------------ tonalità della base
+  // 0 = originale; da -6 a +6 mezzi toni. Si ricorda per ogni canzone.
+  const [pitch, setPitchState] = useState(0)
+  const pitchRef = useRef(0)
+  const pitchKey = (id: string) => `studio-tono:${id}`
+  const applyPitch = useCallback(
+    (n: number, videoId: string | null) => {
+      const v = Math.max(-6, Math.min(6, n))
+      pitchRef.current = v
+      setPitchState(v)
+      yt.setPitch(v)
+      if (videoId) {
+        try {
+          if (v === 0) localStorage.removeItem(pitchKey(videoId))
+          else localStorage.setItem(pitchKey(videoId), String(v))
+        } catch {
+          /* non importante */
+        }
+      }
+    },
+    [yt]
+  )
+  const changePitch = useCallback(
+    (delta: number) => {
+      if (!videoIdRef.current) return
+      applyPitch(delta === 0 ? 0 : pitchRef.current + delta, videoIdRef.current)
+    },
+    [applyPitch]
+  )
+  const videoIdRef = useRef<string | null>(null)
+  videoIdRef.current = video.videoId
+  // Canzone nuova: riprende la tonalità usata l'ultima volta (o l'originale)
+  useEffect(() => {
+    let saved = 0
+    if (video.videoId) {
+      try {
+        saved = Number(localStorage.getItem(pitchKey(video.videoId)) ?? 0) || 0
+      } catch {
+        saved = 0
+      }
+    }
+    if (saved !== pitchRef.current) applyPitch(saved, null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [video.videoId])
+  // Uscendo da YouTube la base torna originale
+  useEffect(() => () => void yt.setPitch(0), [yt])
+
+  // PAGE ▲ / ▼ del telecomando quando il focus è sulla cornice dell'app
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'PageUp' && e.key !== 'PageDown') return
+      if (!videoIdRef.current || busyRef.current) return
+      e.preventDefault()
+      changePitch(e.key === 'PageUp' ? 1 : -1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [changePitch])
+
+  const handlers = useRef({ goBack, leave, finishRecording, recorder, openVoice, changePitch })
+  handlers.current = { goBack, leave, finishRecording, recorder, openVoice, changePitch }
 
   useEffect(() => {
     return yt.onEvent((e: YtEvent) => {
@@ -370,6 +429,17 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
           else if (e.key === 'stop' && isRecording()) h.finishRecording()
           else if (e.key === 'voice') emitVoiceKey('down')
           else if (e.key === 'voiceUp') emitVoiceKey('up')
+          else if (e.key === 'pitchUp') h.changePitch(1)
+          else if (e.key === 'pitchDown') h.changePitch(-1)
+          break
+        case 'pitch-error':
+          toast({
+            tone: 'error',
+            message:
+              e.message === 'volume-stabile'
+                ? 'Per cambiare tono togli «Volume stabile» nelle impostazioni del video di YouTube (⚙)'
+                : 'Non riesco a cambiare il tono di questa canzone'
+          })
           break
       }
     })
@@ -486,6 +556,9 @@ export function YouTubeScreen({ onHome, countdownSeconds, beep = false, setLeave
         onStop={finishRecording}
         analyser={mixer.analyser}
         input={{ ok: !!mixer.stream, isMixer: mixer.isMixer, label: mixer.label }}
+        pitch={pitch}
+        canPitch={!!video.videoId}
+        onPitch={changePitch}
       />
 
       {ask && (

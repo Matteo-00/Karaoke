@@ -98,7 +98,9 @@ export type YtEvent =
       duration: number
     }
   | { type: 'ended'; videoId: string }
-  | { type: 'key'; key: 'back' | 'home' | 'stop' | 'voice' | 'voiceUp' }
+  | { type: 'key'; key: 'back' | 'home' | 'stop' | 'voice' | 'voiceUp' | 'pitchUp' | 'pitchDown' }
+  /** Il cambio di tonalità non è riuscito */
+  | { type: 'pitch-error'; message: string }
   /** YouTube ha preso (true) o perso (false) il focus della tastiera */
   | { type: 'focus'; youtube: boolean }
 
@@ -113,6 +115,8 @@ export interface YouTubeApi {
   goBack(): Promise<boolean>
   /** Cerca su YouTube (la ricerca compare nella barra di YouTube) */
   search(text: string): Promise<void>
+  /** Tonalità della base in mezzi toni (0 = originale, da -6 a +6) */
+  setPitch(semitones: number): Promise<void>
   /** Registra un ascoltatore degli eventi; restituisce la funzione per rimuoverlo */
   onEvent(cb: (e: YtEvent) => void): () => void
 }
@@ -201,7 +205,13 @@ export const IPC = {
   voicePasteKey: 'voice:paste-key',
   voiceClearKey: 'voice:clear-key',
   voiceStatusEvent: 'voice:status-event',
-  ytSearch: 'yt:search'
+  ytSearch: 'yt:search',
+  /** UI → processo principale: nuova tonalità */
+  ytSetPitch: 'yt:set-pitch',
+  /** processo principale → pagina di YouTube: nuova tonalità */
+  ytPitch: 'yt:pitch',
+  /** pagina di YouTube → processo principale: codice del cambia‑tonalità */
+  ytPitchProcessor: 'yt:pitch-processor'
 } as const
 
 // ======================================================= registrazioni

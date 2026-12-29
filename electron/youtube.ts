@@ -9,6 +9,8 @@
 import { BrowserWindow, WebContentsView, ipcMain, session } from 'electron'
 import { IPC, type ViewBounds, type YtCommand, type YtEvent } from './ipc-types'
 import { YOUTUBE_POINTER_CSS } from './cursor'
+// Cambia‑tonalità (Rubber Band in WebAssembly), caricato nella pagina di YouTube
+import pitchProcessorCode from './assets/rubberband-processor.js?raw'
 
 interface Options {
   window: () => BrowserWindow | null
@@ -72,6 +74,17 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
     // YouTube non deve chiedere microfono o notifiche; lo schermo intero del
     // video sì: il video riempie il riquadro di YouTube e la cornice resta
     ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'))
+    // La regola di sicurezza (CSP) di YouTube vieta di caricare script esterni
+    // nella pagina: serve togliere il blocco per il cambia‑tonalità, che
+    // gira dentro la pagina e lavora sull'audio del video.
+    ses.webRequest.onHeadersReceived({ urls: ['https://*.youtube.com/*'] }, (details, callback) => {
+      const headers = { ...details.responseHeaders }
+      for (const k of Object.keys(headers)) {
+        const l = k.toLowerCase()
+        if (l === 'content-security-policy' || l === 'content-security-policy-report-only') delete headers[k]
+      }
+      callback({ responseHeaders: headers })
+    })
 
     view = new WebContentsView({
       webPreferences: {
@@ -128,6 +141,12 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
         return
       }
       if (input.type !== 'keyDown') return
+      // PAGE ▲ / ▼ del telecomando: tonalità della base (solo con un video aperto)
+      if ((input.key === 'PageUp' || input.key === 'PageDown') && /\/watch|\/shorts\/|\/live\//.test(wc.getURL())) {
+        event.preventDefault()
+        sendToUi({ type: 'key', key: input.key === 'PageUp' ? 'pitchUp' : 'pitchDown' })
+        return
+      }
       if (input.key === 'Escape' || input.key === 'BrowserBack' || input.key === 'GoBack') {
         event.preventDefault()
         // Prima si esce dal video a tutto riquadro, poi si torna indietro
@@ -219,6 +238,16 @@ export function setupYouTube(opts: Options): { applyZoom: () => void } {
       )
       .catch(() => undefined)
   }
+
+  ipcMain.handle(IPC.ytSetPitch, (_e, semitones: number) => {
+    const n = Math.max(-6, Math.min(6, Math.round(Number(semitones) || 0)))
+    view?.webContents.send(IPC.ytPitch, n)
+  })
+  ipcMain.handle(IPC.ytPitchProcessor, (e) => {
+    // Solo alla pagina di YouTube dentro la nostra vista
+    if (!view || e.sender !== view.webContents) return ''
+    return pitchProcessorCode
+  })
 
   ipcMain.handle(IPC.ytCommand, (_e, cmd: YtCommand) => {
     if (cmd === 'fullscreen') return toggleVideoFullscreen()

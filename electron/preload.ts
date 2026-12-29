@@ -74,6 +74,7 @@ const api: StudioApi = {
     command: (cmd) => ipcRenderer.invoke(IPC.ytCommand, cmd),
     goBack: () => ipcRenderer.invoke(IPC.ytGoBack),
     search: (text) => ipcRenderer.invoke(IPC.ytSearch, text),
+    setPitch: (semitones) => ipcRenderer.invoke(IPC.ytSetPitch, semitones),
     onEvent: (cb) => {
       const listener = (_e: Electron.IpcRendererEvent, ev: YtEvent) => cb(ev)
       ipcRenderer.on(IPC.ytEvent, listener)

@@ -14,8 +14,13 @@ import { ipcRenderer } from 'electron'
 // Solo tipi: il preload in sandbox deve restare un unico file senza altri moduli
 import type { YtCommand, YtEvent } from './ipc-types'
 
-/** Devono coincidere con IPC.ytFromPage e IPC.ytCommand in ipc-types.ts */
-const IPC = { ytFromPage: 'yt:from-page', ytCommand: 'yt:command' } as const
+/** Devono coincidere con IPC.ytFromPage, IPC.ytCommand, IPC.ytPitch e IPC.ytPitchProcessor in ipc-types.ts */
+const IPC = {
+  ytFromPage: 'yt:from-page',
+  ytCommand: 'yt:command',
+  ytPitch: 'yt:pitch',
+  ytPitchProcessor: 'yt:pitch-processor'
+} as const
 
 /** Video per cui abbiamo già chiesto (non richiedere finché non lo si riapre) */
 let handledId: string | null = null
@@ -187,3 +192,151 @@ ipcRenderer.on(IPC.ytCommand, (_e, cmd: YtCommand) => {
   }
   report()
 })
+
+// ================================================================ tonalità
+//
+// L'audio del video passa da qui prima di uscire verso il mixer:
+//   <video> → [cambia‑tonalità Rubber Band] → altoparlanti (mixer)
+// A tonalità 0 il cambia‑tonalità è scollegato: audio originale, nessun ritardo.
+
+let audioCtx: AudioContext | null = null
+let shifter: AudioWorkletNode | null = null
+let workletLoaded: Promise<void> | null = null
+/** Un <video> si può collegare all'audio una volta sola: teniamo il collegamento */
+const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>()
+let semitones = 0
+
+async function loadWorklet(ctx: AudioContext): Promise<void> {
+  workletLoaded ??= (async () => {
+    const code: string = await ipcRenderer.invoke(IPC.ytPitchProcessor)
+    if (!code) throw new Error('codice non disponibile')
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+    await ctx.audioWorklet.addModule(url)
+  })().catch((err) => {
+    workletLoaded = null
+    throw err
+  })
+  return workletLoaded
+}
+
+async function applyPitch(): Promise<void> {
+  const v = mainVideo()
+  if (!v) return
+  // Mai toccato e tonalità originale: lasciamo YouTube com'è
+  if (semitones === 0 && !sources.has(v)) return
+  try {
+    audioCtx ??= new AudioContext({ latencyHint: 'interactive' })
+    if (audioCtx.state === 'suspended') await audioCtx.resume().catch(() => undefined)
+    let src = sources.get(v)
+    if (!src) {
+      src = audioCtx.createMediaElementSource(v)
+      sources.set(v, src)
+    }
+    if (semitones !== 0 && !shifter) {
+      await loadWorklet(audioCtx)
+      shifter = new AudioWorkletNode(audioCtx, 'rubberband-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        // Sempre stereo: con un video mono il cambia‑tonalità altrimenti si blocca
+        channelCount: 2,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers'
+      })
+      shifter.onprocessorerror = () => {
+        shifter = null
+        // Il suono non deve sparire: si torna all'audio originale
+        const vid = mainVideo()
+        const s = vid ? sources.get(vid) : undefined
+        if (s && audioCtx) {
+          try {
+            s.disconnect()
+          } catch {
+            /* ignorato */
+          }
+          s.connect(audioCtx.destination)
+        }
+        send({ type: 'pitch-error', message: 'cambia-tonalità fermato' })
+      }
+      shifter.port.postMessage(JSON.stringify(['quality', true]))
+      shifter.connect(audioCtx.destination)
+    }
+    try {
+      src.disconnect()
+    } catch {
+      /* non era collegato */
+    }
+    if (semitones === 0 || !shifter) {
+      src.connect(audioCtx.destination)
+    } else {
+      shifter.port.postMessage(JSON.stringify(['pitch', Math.pow(2, semitones / 12)]))
+      src.connect(shifter)
+    }
+  } catch (err) {
+    // InvalidStateError = l'audio del video è già usato da YouTube ("Volume stabile")
+    const e = err as Error
+    send({ type: 'pitch-error', message: e?.name === 'InvalidStateError' ? 'volume-stabile' : e?.message || 'errore' })
+  }
+}
+
+// --- Scritta grande sullo schermo (come il volume delle TV)
+let osd: HTMLDivElement | null = null
+let osdTimer: ReturnType<typeof setTimeout> | undefined
+
+function showPitchOsd(): void {
+  if (!osd) {
+    osd = document.createElement('div')
+    Object.assign(osd.style, {
+      position: 'fixed',
+      top: '7%',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: '2147483647',
+      pointerEvents: 'none',
+      background: 'rgba(12, 16, 26, 0.88)',
+      color: '#ffffff',
+      border: '5px solid #ff2040',
+      borderRadius: '32px',
+      padding: '22px 52px',
+      font: '900 64px Nunito, "Segoe UI", Arial, sans-serif',
+      textAlign: 'center',
+      boxShadow: '0 12px 40px rgba(0,0,0,.55)',
+      transition: 'opacity .35s',
+      opacity: '0'
+    } satisfies Partial<CSSStyleDeclaration>)
+  }
+  // Nel video a tutto riquadro la scritta deve stare dentro il riquadro
+  const host = document.fullscreenElement ?? document.body
+  if (osd.parentElement !== host) host.appendChild(osd)
+  const sign = semitones > 0 ? '+' : ''
+  const steps = Array.from({ length: 13 }, (_, i) => (i - 6 === semitones ? '●' : i === 6 ? '│' : '·')).join(' ')
+  osd.textContent = ''
+  const title = document.createElement('div')
+  title.textContent = semitones === 0 ? '🎵 Tono originale' : `🎵 Tono ${sign}${semitones} ${semitones > 0 ? '▲' : '▼'}`
+  const scale = document.createElement('div')
+  scale.textContent = steps
+  Object.assign(scale.style, { font: '700 30px monospace', opacity: '0.85', marginTop: '6px', letterSpacing: '2px' })
+  osd.append(title, scale)
+  osd.style.opacity = '1'
+  clearTimeout(osdTimer)
+  osdTimer = setTimeout(() => {
+    if (osd) osd.style.opacity = '0'
+  }, 1800)
+}
+
+ipcRenderer.on(IPC.ytPitch, (_e, n: number) => {
+  const changed = n !== semitones
+  semitones = n
+  applyPitch()
+  if (changed && currentVideoId()) showPitchOsd()
+})
+
+// YouTube a volte sostituisce il <video>: ricolleghiamo la tonalità
+let lastVideoEl: HTMLVideoElement | null = null
+setInterval(() => {
+  const v = mainVideo()
+  if (v && v !== lastVideoEl) {
+    lastVideoEl = v
+    if (semitones !== 0) applyPitch()
+  }
+}, 1000)
